@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>RetailIQ</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+</head>
+<body>
+  <div class="app">
+    <aside>
+      <div class="brand">RetailIQ<small>Retail Decision Support System</small></div>
+      <a class="nav" href="#dashboard" data-page="dashboard">Dashboard</a>
+      <a class="nav" href="#transactions" data-page="transactions">Transactions</a>
+      <a class="nav" href="#products" data-page="products">Products</a>
+      <a class="nav" href="#apriori" data-page="apriori">Apriori Analysis</a>
+      <a class="nav" href="#recommendations" data-page="recommendations">Recommendations</a>
+      <a class="nav" href="#reports" data-page="reports">Reports</a>
+      <a class="nav" href="#settings" data-page="settings">Settings</a>
+    </aside>
+
+    <main>
+      <div class="top"><span id="crumb"></span></div>
+
+      <section class="page" id="page-apriori" hidden>
+        <h1>Apriori Product Recommendation</h1>
+        <p class="sub">Products frequently bought together, found from historical invoices.</p>
+        <div class="kpis" id="kpis"></div>
+                <div class="card">
+          <h2>Load or Select Data</h2>
+          <div class="g3">
+            <div>
+              <label for="dsel">Data source</label>
+              <select class="inp" id="dsel">
+                <option value="builtin">Built-in sample (UCI Online Retail)</option>
+                <option value="upload">Upload my own CSV file</option>
+              </select>
+            </div>
+            <div>
+              <label for="dfile">CSV file</label>
+              <input class="inp" id="dfile" type="file" accept=".csv" hidden>
+            </div>
+          </div>
+          <p class="sub" style="font-size:12px; margin:0 0 12px">Your CSV needs a header row with at least the columns <b>InvoiceNo</b> and <b>Description</b>. Optional: Quantity and UnitPrice (used to remove bad rows).</p>
+          <div class="ctl"><button id="dload">Load data</button></div>
+          <p class="sub" id="dmsg" role="alert" style="margin:10px 0 0"></p>
+        </div>
+                <div class="card">
+          <h2>Dataset</h2>
+          <table id="dsinfo"></table>
+        </div>
+        <div class="card">
+          <h2>Data Preparation Summary</h2>
+          <table id="prep"></table>
+        </div>
+                <div class="card">
+          <h2>Fit the Model</h2>
+          <div class="g3">
+            <div><label for="rs">Min support (%)</label><input class="inp" id="rs" type="number" step="0.1"></div>
+            <div><label for="rc">Min confidence (%)</label><input class="inp" id="rc" type="number" step="1"></div>
+            <div><label for="rl">Min lift</label><input class="inp" id="rl" type="number" step="0.1"></div>
+          </div>
+          <div class="ctl"><button id="train">Run Apriori</button></div>
+          <p class="sub" id="rerr" role="alert" style="color:var(--red); margin:10px 0 0"></p>
+          <table id="runsum"></table>
+        </div>
+                <div class="card" id="check">
+          <h2>Check the Patterns</h2>
+
+          <h3 class="chk">1. The setting explained: minimum support</h3>
+          <p id="chk-setting"></p>
+          <div class="row">
+            <div><div class="cv"><canvas id="chk-chart"></canvas></div></div>
+            <div><table id="chk-sweep"></table></div>
+          </div>
+          <p class="sub" style="font-size:12px; margin:8px 0 0">Reference runs use confidence 50% and lift 1.2, the same settings used in the Python (MLxtend) validation.</p>
+
+          <h3 class="chk">2. Check: do the rules hold on data they were not found in?</h3>
+          <p id="chk-split"></p>
+          <table id="chk-top"></table>
+
+          <h3 class="chk">3. What the evidence says</h3>
+          <ul class="act" id="chk-read"></ul>
+
+          <h3 class="chk">4. Limitation for the business decision</h3>
+          <p id="chk-limit"></p>
+        </div>
+      </section>
+
+     <section class="page" id="page-dashboard" hidden>
+  <h1>Dashboard</h1>
+  <p class="sub">Overview of the transactions analysed by RetailIQ.</p>
+    <div class="card">
+    <h2>Business Decision</h2>
+    <div class="g3">
+      <div><label>Who uses this system</label>A merchandising manager of an online gift retailer.</div>
+      <div><label>Decision they face</label>Which products to bundle, promote together or recommend on a product page.</div>
+      <div><label>Question this dashboard answers</label>Which products are bought together far more often than chance, and are those pairs reliable enough to act on?</div>
+    </div>
+  </div>
+  <div class="kpis" id="dkpis"></div>
+    <p class="sub" id="dcap"></p>
+      <p class="sub" id="dcheck" style="margin-top:-12px"></p>
+  <div class="row">
+    <div class="card">
+      <h2>Most Purchased Products</h2>
+      <div class="cv"><canvas id="ch"></canvas></div>
+    </div>
+    <div class="card">
+      <h2>Strongest Product Associations</h2>
+      <table id="dtop"></table>
+    </div>
+  </div>
+</section>
+      <section class="page" id="page-transactions" hidden>
+  <h1>Transactions</h1>
+  <p class="sub">Invoice baskets used for the analysis. Each invoice is one basket.</p>
+  <div class="kpis" id="tkpis"></div>
+  <div class="card">
+    <h2>Sample Baskets</h2>
+    <table id="txn"></table>
+    <p class="sub" id="tnote" style="font-size:12px; margin:10px 0 0"></p>
+  </div>
+</section>
+      <section class="page" id="page-products" hidden>
+  <h1>Products</h1>
+  <p class="sub">The most frequently purchased products, with the share of invoices that contain them.</p>
+  <div class="card">
+    <input class="inp" id="psearch" type="search" placeholder="Search products" aria-label="Search products">
+    <table id="ptable"></table>
+  </div>
+</section>
+    <section class="page" id="page-recommendations" hidden>
+  <h1>Recommendations</h1>
+  <p class="sub">Pick a product to see what customers also buy.</p>
+  <div class="card">
+    <label for="rsel">Product</label>
+    <select class="inp" id="rsel"></select>
+    <table id="rout"></table>
+    <p class="sub" id="rnote" style="font-size:12px; margin:10px 0 0"></p>
+  </div>
+</section>
+
+      <section class="page" id="page-reports" hidden>
+  <h1>Reports</h1>
+  <p class="sub">A written summary of the latest analysis.</p>
+  <div class="card" id="rep"></div>
+  <button id="print">Print or save as PDF</button>
+</section>
+
+<section class="page" id="page-settings" hidden>
+  <h1>Settings</h1>
+  <p class="sub">Default analysis parameters and appearance.</p>
+  <div class="card">
+    <h2>Default Parameters</h2>
+    <div class="g3">
+      <div><label for="sms">Min support (%)</label><input class="inp" id="sms" type="number" step="0.1"></div>
+      <div><label for="smc">Min confidence (%)</label><input class="inp" id="smc" type="number" step="1"></div>
+      <div><label for="sml">Min lift</label><input class="inp" id="sml" type="number" step="0.1"></div>
+    </div>
+    <div class="ctl">
+      <button id="sapply">Save and run</button>
+      <button class="alt" id="sreset">Reset to defaults</button>
+    </div>
+    <p class="sub" id="sstatus" role="status" style="margin:12px 0 0"></p>
+  </div>
+  <div class="card">
+    <h2>Appearance</h2>
+    <label for="stheme">Theme</label>
+    <select class="inp" id="stheme">
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
+  </div>
+</section>
+    </main>
+  </div>
+
+  <script src="data.js"></script>
+  <script src="apriori.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

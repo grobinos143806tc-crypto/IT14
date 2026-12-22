@@ -7,10 +7,11 @@
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString("en-US");
 const pct = (x, digits = 1) => (x * 100).toFixed(digits) + "%";
+const escapeHTML = (value) => String(value).replace(/[&<>'"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[c]);
 
 // "WHITE HANGING HEART" -> "White Hanging Heart"
 const titleCase = (s) =>
-  s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/\s+/g, " ").trim();
+  escapeHTML(s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/\s+/g, " ").trim());
 
 // product numbers -> readable text
 const names = (list) => list.map((i) => titleCase(BASE.items[i])).join(" + ");
@@ -19,6 +20,23 @@ const names = (list) => list.map((i) => titleCase(BASE.items[i])).join(" + ");
 const DEFAULTS = { support: 2, confidence: 50, lift: 1.2, theme: "light" }; // support and confidence in %
 let settings = { ...DEFAULTS };
 let result = null;
+
+// Always calculate the headline values from the active dataset.  Uploaded
+// files replace BASE, so these values cannot fall back to the reference sample.
+function activeDatasetMetrics() {
+  const baskets = Array.isArray(BASE.baskets) ? BASE.baskets : [];
+  const productIds = new Set();
+  let itemTotal = 0;
+  baskets.forEach((basket) => {
+    itemTotal += basket.length;
+    basket.forEach((item) => productIds.add(item));
+  });
+  return {
+    baskets: baskets.length,
+    features: productIds.size,
+    averageBasket: baskets.length ? itemTotal / baskets.length : 0
+  };
+}
 
 // Run Apriori with the current settings, then redraw everything that uses the rules
 function runApriori() {
@@ -31,6 +49,7 @@ function runApriori() {
   renderDashboard();
   renderRecs();
   renderRunSummary();
+  renderWorkbench();
   renderChecks();  // before the report: the report reads its results
   renderReport();
 }
@@ -54,15 +73,22 @@ function pickBundles(count) {
 // ---------- 3. Summary: KPI tiles and data preparation table ----------
 function renderSummary() {
   const s = BASE.st;
+  const metrics = activeDatasetMetrics();
+  const recordType = BASE.recordType || "transactions";
+  const recordLabel = recordType === "reviews" ? "Review baskets" : "Transactions";
+  const averageBasket = metrics.averageBasket;
+  const validRecords = Number.isFinite(s.valid) ? s.valid : s.raw;
+
+  $("dataset-badge").innerHTML = `<b>${BASE.source ? "Temporary CSV" : "Reference sample"}</b><span>${BASE.source ? escapeHTML(BASE.source) : "UCI Online Retail"}</span><small>${fmt(BASE.N)} ${recordType === "reviews" ? "review" : "transaction"} baskets · ${fmt(BASE.items.length)} analysed features</small>`;
 
   const kpis = [
-    ["Transactions", fmt(BASE.N)],
-    ["Products", fmt(s.products)],
-    ["Avg basket size", s.avgbasket + " items"],
-    ["Valid records", fmt(s.valid)],
+    [recordLabel, fmt(metrics.baskets), `${fmt(metrics.baskets)} ${recordType === "reviews" ? "review" : "transaction"} baskets in the active dataset`],
+    ["Products", fmt(s.products ?? metrics.features), "Distinct products identified in the active dataset"],
+    ["Avg basket size", averageBasket.toFixed(1) + " items", "Mean distinct products per basket"],
+    ["Valid records", fmt(validRecords), "Rows retained after cleaning"],
   ];
   const kpiHtml = kpis
-    .map(([label, value]) => `<div class="kpi"><b>${value}</b><span>${label}</span></div>`)
+    .map(([label, value, description]) => `<div class="kpi"><b>${value}</b><span>${label}</span><small>${description}</small></div>`)
     .join("");
   $("kpis").innerHTML = kpiHtml;  // Apriori page
   $("dkpis").innerHTML = kpiHtml; // Dashboard page
@@ -88,9 +114,10 @@ function renderSummary() {
 
   // Dataset facts table (the "Dataset" card)
   const info = [
-    ["Source", BASE.source ? "Uploaded file: " + BASE.source : "Chen, D. (2015). Online Retail [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5BW33"],
-    ["Records", fmt(s.raw) + " rows. One row = one product line on one invoice."],
-    ["Used by the model", "InvoiceNo (the basket) and Description (the product)."],
+    ["Source", BASE.source ? "Temporary uploaded file: " + escapeHTML(BASE.source) + ". The built-in UCI Online Retail sample remains available from Load or Select Data." : "Built-in reference sample: Chen, D. (2015). Online Retail [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5BW33"],
+    ["Records", fmt(s.raw) + " raw rows. " + (BASE.recordType === "reviews" ? "One record represents one review basket and its identified products." : BASE.source ? "One row represents one uploaded product line on a transaction." : "One row represents one product line on one invoice.")],
+    ["Target research sample", "500 Shopee customer reviews, to be collected personally from SYP Party Needs & Balloons."],
+    ["Used by the model", "Basket/Review ID (the record) and Product (the item)."],
     ["Used for cleaning only", "StockCode, Quantity, UnitPrice."],
     ["Set aside, not used", "InvoiceDate, CustomerID, Country. Apriori is unsupervised, so there is no outcome label to predict." +
        (BASE.source ? "" : " CustomerID is blank on 135,080 of 541,909 rows (24.9%), so invoices, not customers, define the baskets.")],
@@ -103,19 +130,71 @@ function renderSummary() {
 
 // ---------- 4. Dashboard: strongest associations table ----------
 function renderDashboard() {
-    const top = pickBundles(5); // strongest one-to-one pairs, each pair listed once
+  const filter = $("basket-filter") ? $("basket-filter").value : "all";
+  const filtered = BASE.baskets.filter((basket) => {
+    if (filter === "small") return basket.length >= 1 && basket.length <= 5;
+    if (filter === "medium") return basket.length >= 6 && basket.length <= 15;
+    if (filter === "large") return basket.length >= 16;
+    return true;
+  });
+
+  const counts = Array(BASE.items.length).fill(0);
+  filtered.forEach((basket) => basket.forEach((item) => counts[item]++));
+  const avgSize = filtered.length
+    ? (filtered.reduce((sum, basket) => sum + basket.length, 0) / filtered.length).toFixed(1)
+    : "0";
+
+  const filteredResult = filtered.length ? apriori(
+    filtered,
+    filtered.length,
+    BASE.items.length,
+    settings.support / 100,
+    settings.confidence / 100,
+    settings.lift
+  ) : { rules: [] };
+  const seen = new Set();
+  const top = filteredResult.rules
+    .filter((r) => r.A.length === 1 && r.C.length === 1)
+    .sort((a, b) => b.lift - a.lift || b.conf - a.conf)
+    .filter((r) => {
+      const key = [r.A[0], r.C[0]].sort().join();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 5);
+
+  $("dkpis").innerHTML = [
+    [fmt(filtered.length), "Valid transaction baskets", "Invoices in the selected basket-size range"],
+    [avgSize + " items", "Average basket size", "Unique products per basket"],
+    [fmt(filteredResult.rules.length), "Discovered Apriori rules", "Rules at the active thresholds"],
+    [top.length ? top[0].lift.toFixed(2) + "x" : "N/A", "Peak association lift", "1.0x means independent buying"]
+  ].map(([value, label, unit]) =>
+    `<div class="kpi" title="${unit}"><b>${value}</b><span>${label}</span><small>${unit}</small></div>`
+  ).join("");
+
+  const filterLabels = { all: "All baskets", small: "Small baskets (1-5 products)", medium: "Medium baskets (6-15 products)", large: "Large baskets (16+ products)" };
+  $("filter-note").textContent = filtered.length
+    ? filterLabels[filter] + ": " + fmt(filtered.length) + " of " + fmt(BASE.N) + " baskets affect the chart, KPIs and rule comparison."
+    : "No baskets match " + filterLabels[filter] + ". The charts and rule comparison are empty.";
+  $("filter-count").textContent = fmt(filtered.length) + " / " + fmt(BASE.N) + " baskets";
 
   $("dtop").innerHTML =
     "<tr><th>Rule<th class='num'>Confidence<th class='num'>Lift</tr>" +
-    top
-      .map(
-        (r) => `<tr>
-          <td>${names(r.A)} → ${names(r.C)}</td>
-          <td class="num">${pct(r.conf, 0)}</td>
-          <td class="num">${r.lift.toFixed(2)}</td>
-        </tr>`
-      )
-      .join("");
+    (top.length
+      ? top.map((r) => `<tr><td>${names(r.A)} → ${names(r.C)}</td><td class="num">${pct(r.conf, 0)}</td><td class="num">${r.lift.toFixed(2)}</td></tr>`).join("")
+      : "<tr><td colspan='3'>No rules match this filter and the current settings.</td></tr>");
+
+  $("insights").innerHTML = top.length
+    ? `<div class="insight"><b>Prioritize the strongest pair.</b> ${names(top[0].A)} → ${names(top[0].C)} has ${pct(top[0].conf, 0)} confidence and ${top[0].lift.toFixed(2)} lift across ${fmt(filtered.length)} selected baskets. Feasible action: test a paired promotion or product-page recommendation, then compare basket value.</div>` +
+      (top[1]
+        ? `<div class="insight"><b>Use a lower-risk secondary bundle.</b> ${names(top[1].A)} and ${names(top[1].C)} occur together with ${top[1].lift.toFixed(2)} lift. Feasible action: pilot an in-cart bundle for this pair before changing wider store assortments.</div>`
+        : "")
+    : `<div class="insight"><b>No action can be supported yet.</b> The filter contains ${fmt(filtered.length)} baskets and produced no rules. Lower support/confidence or choose a larger basket-size range before acting.</div>`;
+
+  drawChart(counts);
+  drawBasketChart(filtered);
+  drawLiftChart(top);
 }
 
 // ---------- 5. Transactions page ----------
@@ -204,9 +283,9 @@ function renderRecs() {
 
   // fill the dropdown with the products that have at least one rule
   const ids = [...recMap.keys()].sort((a, b) => a - b);
-  $("rsel").innerHTML = ids
+  $("rsel").innerHTML = ids.length ? ids
     .map((i) => `<option value="${i}">${titleCase(BASE.items[i])}</option>`)
-    .join("");
+    .join("") : "<option value=\"\">No recommendations at these settings</option>";
 
   showRec();
 }
@@ -219,7 +298,7 @@ function showRec() {
 
   $("rout").innerHTML =
     "<tr><th>Customers also buy<th class='num'>Confidence<th class='num'>Lift<th class='num'>Support</tr>" +
-    rules
+    (rules.length ? rules
       .map(
         (r) => `<tr>
           <td>${names(r.C)}</td>
@@ -228,7 +307,7 @@ function showRec() {
           <td class="num">${pct(r.support, 2)}</td>
         </tr>`
       )
-      .join("");
+      .join("") : "<tr><td colspan='4'>No recommendations match the current thresholds. Try lowering support, confidence, or lift.</td></tr>");
 
   $("rnote").textContent =
     "Based on the current settings: support " + settings.support + "%, confidence " +
@@ -244,7 +323,7 @@ function renderReport() {
 
   $("rep").innerHTML = `
     <h2>RetailIQ Apriori Report</h2>
-       <p class="sub">${BASE.source ? "Uploaded file: " + BASE.source : "Online Retail dataset"}. Generated ${new Date().toLocaleDateString("en-US", { dateStyle: "long" })}.</p>
+       <p class="sub">${BASE.source ? "Uploaded file: " + escapeHTML(BASE.source) : "Online Retail dataset"}. Generated ${new Date().toLocaleDateString("en-US", { dateStyle: "long" })}.</p>
 
     <h3>1. Data preparation</h3>
     <ul class="act">
@@ -360,25 +439,94 @@ $("print").onclick = () => window.print();
 
 // ---------- 10. Dashboard: most purchased products chart ----------
 let chart = null;
+let liftChart = null;
+let basketChart = null;
+let matrixChart = null;
+let selectedRule = null;
 
-function drawChart() {
+function drawChart(filteredCounts) {
   const canvas = $("ch");
   if (canvas.offsetParent === null) return; // page is hidden: a hidden canvas has no size
 
+  const counts = filteredCounts || BASE.counts;
+  const ranked = BASE.items
+    .map((name, i) => ({ name, count: counts[i] || 0 }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 10);
+
+  if (!window.Chart) return;
   if (chart) chart.destroy(); // remove the old chart before drawing again
   chart = new Chart(canvas, {
     type: "bar",
     data: {
-           labels: BASE.items.slice(0, 10).map((n) => { const t = titleCase(n); return t.length > 28 ? t.slice(0, 27) + "…" : t; }),
+      labels: ranked.map((x) => { const t = titleCase(x.name); return t.length > 28 ? t.slice(0, 27) + "…" : t; }),
       datasets: [
-        { label: "Invoices", data: BASE.counts.slice(0, 10), backgroundColor: "#128a55", borderRadius: 4 },
+        { label: "Invoices", data: ranked.map((x) => x.count), backgroundColor: "#efb91f", borderRadius: 4 },
       ],
     },
     options: {
       indexAxis: "y",
       maintainAspectRatio: false,
       plugins: { legend: { display: false } },
+      scales: { x: { beginAtZero: true, title: { display: true, text: "Invoices" } } }
     },
+  });
+}
+
+function drawBasketChart(filtered) {
+  const canvas = $("chbasket");
+  if (canvas.offsetParent === null) return;
+  if (!window.Chart) return;
+  if (basketChart) basketChart.destroy();
+
+  const buckets = [
+    ["1 item", 0],
+    ["2 items", 0],
+    ["3 items", 0],
+    ["4 items", 0],
+    ["5+ items", 0]
+  ];
+  filtered.forEach((basket) => {
+    const size = basket.length;
+    if (size === 1) buckets[0][1]++;
+    else if (size === 2) buckets[1][1]++;
+    else if (size === 3) buckets[2][1]++;
+    else if (size === 4) buckets[3][1]++;
+    else if (size >= 5) buckets[4][1]++;
+  });
+
+  basketChart = new Chart(canvas, {
+    type: "bar",
+    data: {
+      labels: buckets.map((x) => x[0]),
+      datasets: [{ label: "Invoices", data: buckets.map((x) => x[1]), backgroundColor: ["#e6a400", "#f0b90b", "#4f46e5", "#2563eb", "#3b82f6"], borderRadius: 4 }]
+    },
+    options: {
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true, title: { display: true, text: "Invoices" } } }
+    }
+  });
+}
+
+function drawLiftChart(top) {
+  const canvas = $("chlift");
+  if (canvas.offsetParent === null) return;
+  if (!window.Chart) return;
+  if (liftChart) liftChart.destroy();
+
+  liftChart = new Chart(canvas, {
+    type: "bar",
+    data: {
+      labels: top.map((r) => names(r.A) + " → " + names(r.C)),
+      datasets: [{ label: "Lift", data: top.map((r) => r.lift), backgroundColor: "#3f71dc", borderRadius: 4 }]
+    },
+    options: {
+      indexAxis: "y",
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: { x: { beginAtZero: true, title: { display: true, text: "Lift (1.0 = independent)" } } }
+    }
   });
 }
 
@@ -386,10 +534,11 @@ function drawChart() {
 let lastRun = null; // { ms, when }
 
 function renderRunSummary() {
+  const metrics = activeDatasetMetrics();
   const rows = [
     ["Model", "Apriori (association rule mining)"],
     ["Settings", "Min support " + settings.support + "%, confidence " + settings.confidence + "%, lift " + settings.lift + ", itemsets up to 3 products"],
-    ["Records used", fmt(BASE.N) + " baskets (invoices), " + fmt(BASE.items.length) + " products"],
+    ["Records used", fmt(metrics.baskets) + " " + (BASE.recordType === "reviews" ? "review" : "transaction") + " baskets, " + fmt(metrics.features) + " binary product features"],
     ["Output", fmt(result.sets.length) + " frequent itemsets, " + fmt(result.rules.length) + " association rules"],
     ["Run time", lastRun.ms.toFixed(0) + " ms, finished " + lastRun.when.toLocaleTimeString()],
   ];
@@ -397,8 +546,47 @@ function renderRunSummary() {
 
   // one-line caption on the Dashboard: ties the dashboard to this run
   $("dcap").textContent =
-    "Apriori run: " + fmt(BASE.N) + " baskets, min support " + settings.support + "%, confidence " +
+    "Apriori run: " + fmt(metrics.baskets) + " baskets, min support " + settings.support + "%, confidence " +
     settings.confidence + "%, lift " + settings.lift + " → " + fmt(result.rules.length) + " rules.";
+}
+
+// ---------- Workbench explorer and interactive rule matrix ----------
+function renderWorkbench() {
+  const metrics = activeDatasetMetrics();
+  const rules = result.rules.filter((r) => r.A.length === 1 && r.C.length === 1);
+  if (!selectedRule || !rules.includes(selectedRule)) selectedRule = rules[0] || null;
+  const recordUnit = BASE.recordType === "reviews" ? "review" : "transaction";
+  $("wb-meta").textContent = fmt(metrics.baskets) + " " + recordUnit + " baskets · " + fmt(result.sets.length) +
+    " frequent itemsets · " + fmt(result.rules.length) + " rules generated in " + lastRun.ms.toFixed(0) + " ms";
+  $("wb-model").innerHTML = `<div><b>Model: Apriori association mining</b><span>${fmt(metrics.baskets)} ${recordUnit} baskets × ${fmt(metrics.features)} binary product features</span></div><div><b>Run completed</b><span>${lastRun.when.toLocaleTimeString()}</span></div><div><b>Fitted settings</b><span>Support ${settings.support}% · Confidence ${settings.confidence}% · Lift ${settings.lift}</span></div>`;
+  renderRuleDetail();
+  renderRuleTable();
+  drawRuleMatrix(rules);
+}
+
+function renderRuleDetail() {
+  const r = selectedRule;
+  if (!r) {
+    $("rule-detail").innerHTML = "<h2>Selected Rule Insight</h2><p class='sub'>No single-product rules match the current settings.</p>";
+    return;
+  }
+  $("rule-detail").innerHTML = `<h2>Selected Rule Insight</h2><div class="rule-flow"><small>If customer buys</small><b>${names(r.A)}</b><em>→ Also likely to buy</em><b>${names(r.C)}</b></div><div class="rule-metrics"><span>Support<b>${pct(r.support, 2)}</b></span><span>Confidence<b>${pct(r.conf, 0)}</b></span><span>Lift<b>${r.lift.toFixed(2)}x</b></span></div><h3>Pattern interpretation</h3><p>${pct(r.conf, 0)} of baskets containing ${names(r.A)} also include ${names(r.C)}. This is ${r.lift.toFixed(2)} times the rate expected if they were bought independently.</p><h3>Recommended retail action</h3><p>Test a paired bundle, product-page recommendation, or targeted promotion for this combination.</p>`;
+}
+
+function renderRuleTable() {
+  const query = $("rule-search") ? $("rule-search").value.trim().toLowerCase() : "";
+  const sort = $("rule-sort") ? $("rule-sort").value : "lift";
+  const rules = result.rules.slice().filter((r) => (names(r.A) + " " + names(r.C)).toLowerCase().includes(query))
+    .sort((a, b) => b[sort === "confidence" ? "conf" : sort] - a[sort === "confidence" ? "conf" : sort]).slice(0, 50);
+  $("rule-table").innerHTML = "<tr><th>Antecedent (if bought)<th>Consequent (recommended)<th class='num'>Support<th class='num'>Confidence<th class='num'>Lift<th>Retail strategy</tr>" +
+    (rules.length ? rules.map((r) => `<tr><td>${names(r.A)}<td>${names(r.C)}<td class='num'>${pct(r.support, 2)}<td class='num'>${pct(r.conf, 0)}<td class='num rule-lift'>${r.lift.toFixed(2)}x<td>${r.lift >= 2 ? "Product bundle" : "Targeted promotion"}</tr>`).join("") : "<tr><td colspan='6'>No rules match this search.</td></tr>");
+}
+
+function drawRuleMatrix(rules) {
+  const canvas = $("rule-matrix");
+  if (!window.Chart || canvas.offsetParent === null) return;
+  if (matrixChart) matrixChart.destroy();
+  matrixChart = new Chart(canvas, { type: "bubble", data: { datasets: [{ label: "Rules", data: rules.map((r) => ({ x: r.support * 100, y: r.conf * 100, r: Math.max(5, Math.min(15, r.lift * 2)), rule: r })), backgroundColor: "rgba(37, 99, 235, .68)", borderColor: "#1d4ed8" }] }, options: { maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { title: { display: true, text: "Support (%)" } }, y: { title: { display: true, text: "Confidence (%)" }, min: 0, max: 100 } }, onClick: (_, elements) => { if (elements.length) { selectedRule = rules[elements[0].index]; renderRuleDetail(); } } } });
 }
 
 $("train").onclick = () => {
@@ -411,10 +599,26 @@ $("train").onclick = () => {
     return;
   }
   $("rerr").textContent = "";
-  settings = { ...settings, support, confidence, lift };
-  saveSettings();
-  fillSettingsForm(); // keeps this card and the Settings page in step
-  runApriori();
+  const button = $("train");
+  button.disabled = true;
+  button.textContent = "Running Apriori…";
+  // Yield once so the running state is visible before mining begins.
+  setTimeout(() => {
+    try {
+      settings = { ...settings, support, confidence, lift };
+      saveSettings();
+      fillSettingsForm(); // keeps this card and the Settings page in step
+      runApriori();
+      $("rerr").style.color = "var(--grn)";
+      $("rerr").textContent = "Complete — found " + fmt(result.rules.length) + " association rules.";
+    } catch (error) {
+      $("rerr").style.color = "var(--red)";
+      $("rerr").textContent = "The model could not run: " + error.message;
+    } finally {
+      button.disabled = false;
+      button.textContent = "Run Apriori";
+    }
+  }, 20);
 };
 
 // ---------- Check the Patterns card ----------
@@ -528,12 +732,13 @@ function renderChecks() {
 function drawSweepChart() {
   const canvas = $("chk-chart");
   if (!sweep || canvas.offsetParent === null) return; // hidden page has no size
+  if (!window.Chart) return;
   if (sweepChart) sweepChart.destroy();
   sweepChart = new Chart(canvas, {
     type: "bar",
     data: {
       labels: sweep.map((x) => x.s * 100 + "%"),
-      datasets: [{ label: "Rules found", data: sweep.map((x) => x.rules), backgroundColor: "#128a55", borderRadius: 4 }],
+      datasets: [{ label: "Rules found", data: sweep.map((x) => x.rules), backgroundColor: "#efb91f", borderRadius: 4 }],
     },
     options: {
       maintainAspectRatio: false,
@@ -546,7 +751,7 @@ function drawSweepChart() {
 
 // ---------- 11. Pages (sidebar navigation) ----------
 const PAGE_TITLES = {
-  dashboard: "Dashboard",
+  dashboard: "Overview",
   transactions: "Transactions",
   products: "Products",
   apriori: "Analysis › Apriori",
@@ -566,15 +771,28 @@ function showPage() {
     link.classList.toggle("on", link.dataset.page === page);
   });
   $("crumb").textContent = PAGE_TITLES[page];
-  drawChart();
+  if (window.matchMedia("(max-width: 720px)").matches) {
+    $("sidebar").classList.remove("open");
+    $("menu-toggle").setAttribute("aria-expanded", "false");
+    $("menu-toggle").setAttribute("aria-label", "Open navigation");
+  }
+  if (page === "dashboard" && typeof renderDashboard === "function") {
+    renderDashboard();
+  } else if (page === "apriori" && result) {
+    renderWorkbench();
+  } else {
+    drawChart();
+  }
   drawSweepChart();
 }
 
 // ---------- Load or select data ----------
 const ORIGINAL = { ...BASE, source: null }; // backup of the built-in dataset
 const REQUIRED = ["InvoiceNo", "Description"];
+const REVIEW_REQUIRED = ["ReviewID", "Product"];
+const SCRAPED_REQUIRED = ["BuyerUsername", "Products in the Basket"];
 const TOP_PRODUCTS = 200;
-const MIN_INVOICES = 50;
+const MIN_INVOICES = 2;
 
 // CSV text -> list of rows (handles quoted cells such as "MUG, RED")
 function parseCSV(text) {
@@ -606,12 +824,17 @@ function buildDataset(rows, fileName) {
     throw new Error("The columns are not separated by commas. Save the file as \"CSV (comma delimited)\" and upload it again.");
 
   const header = rows[0].map((h) => h.trim().toLowerCase());
-  const missing = REQUIRED.filter((c) => !header.includes(c.toLowerCase()));
-  if (missing.length)
-    throw new Error("Missing column: " + missing.join(", ") + ". Your file has: " + rows[0].map((h) => h.trim()).join(", ") +
-      ". Add the missing column to the header row, spelled exactly " + missing.join(" and ") + ", then upload again.");
+  const hasInvoiceFormat = REQUIRED.every((c) => header.includes(c.toLowerCase()));
+  const hasReviewFormat = REVIEW_REQUIRED.every((c) => header.includes(c.toLowerCase()));
+  const hasScrapedFormat = SCRAPED_REQUIRED.every((c) => header.includes(c.toLowerCase()));
+  if (!hasInvoiceFormat && !hasReviewFormat && !hasScrapedFormat) {
+    throw new Error("Could not identify a product-basket layout. Use ReviewID + Product, InvoiceNo + Description, or the scraped-review columns BuyerUsername + Products in the Basket. Your file has: " + rows[0].map((h) => h.trim()).join(", "));
+  }
 
-  const iInv = header.indexOf("invoiceno"), iDesc = header.indexOf("description");
+  const iDate = header.indexOf("date");
+  const iBuyer = header.indexOf("buyerusername");
+  const iInv = hasReviewFormat ? header.indexOf("reviewid") : hasInvoiceFormat ? header.indexOf("invoiceno") : -1;
+  const iDesc = hasReviewFormat ? header.indexOf("product") : hasInvoiceFormat ? header.indexOf("description") : header.indexOf("products in the basket");
   const iQty = header.indexOf("quantity"), iPrice = header.indexOf("unitprice");
   const iStock = header.indexOf("stockcode");
   const data = rows.slice(1);
@@ -619,22 +842,24 @@ function buildDataset(rows, fileName) {
 
   const st = { raw: data.length, missing: 0, cancel: 0, badqp: 0, nonprod: 0, valid: 0, customers: 0 };
   const invoices = new Map(); // invoice -> set of product names
-  data.forEach((r) => {
-    const inv = (r[iInv] || "").trim();
+  data.forEach((r, rowNumber) => {
+    const inv = hasScrapedFormat ? ((r[iBuyer] || "").trim() + "|" + (iDate >= 0 ? (r[iDate] || "").trim() : "row-" + rowNumber)) : (r[iInv] || "").trim();
     const desc = (r[iDesc] || "").trim().toUpperCase();
     if (!inv || !desc) { st.missing++; return; }
-    if (/^c/i.test(inv)) { st.cancel++; return; }
+    if (hasInvoiceFormat && /^c/i.test(inv)) { st.cancel++; return; }
     if ((iQty >= 0 && !(+r[iQty] > 0)) || (iPrice >= 0 && !(+r[iPrice] > 0))) { st.badqp++; return; }
     if (iStock >= 0 && !/^\d/.test((r[iStock] || "").trim())) { st.nonprod++; return; } // postage, fees, etc.
     st.valid++;
     if (!invoices.has(inv)) invoices.set(inv, new Set());
-    invoices.get(inv).add(desc);
+    // Scraped review exports may place multiple products in one quoted cell.
+    const products = hasScrapedFormat ? desc.split(/\s*[;|]\s*/).filter(Boolean) : [desc];
+    products.forEach((product) => invoices.get(inv).add(product));
   });
 
   const N = invoices.size;
   if (N < MIN_INVOICES)
     throw new Error("Only " + N + " valid invoices were found after cleaning (" + st.valid + " valid rows of " + st.raw +
-      "). At least " + MIN_INVOICES + " are needed. Check that InvoiceNo and Description are filled in, and that Quantity and UnitPrice are above 0.");
+      "). At least " + MIN_INVOICES + " are needed. Check that each review has a BuyerUsername and Products in the Basket value.");
 
   // keep the most frequent products
   const freq = new Map();
@@ -649,7 +874,16 @@ function buildDataset(rows, fileName) {
   st.products = freq.size;
   st.avgbasket = +([...invoices.values()].reduce((t, s) => t + s.size, 0) / N).toFixed(1);
 
-  return { st, items: top.map((t) => t[0]), counts: top.map((t) => t[1]), baskets, N, val: {}, source: fileName };
+  return {
+    st,
+    items: top.map((t) => t[0]),
+    counts: top.map((t) => t[1]),
+    baskets,
+    N,
+    val: {},
+    source: fileName,
+    recordType: hasInvoiceFormat ? "transactions" : "reviews"
+  };
 }
 
 // swap the data in and redraw every page that uses it
@@ -670,13 +904,38 @@ function showDataMsg(text, ok) {
 
 $("dsel").onchange = () => {
   $("dfile").hidden = $("dsel").value !== "upload";
+  $("file-trigger").hidden = $("dsel").value !== "upload";
+  $("file-name").hidden = $("dsel").value !== "upload";
   $("dmsg").textContent = "";
+};
+
+let loadAfterFilePick = false;
+$("file-trigger").onclick = () => {
+  // A file selection is the upload action: load it immediately so every
+  // dataset-driven card is refreshed without requiring a second click.
+  loadAfterFilePick = true;
+  $("dfile").click();
+};
+$("quick-upload").onclick = () => {
+  loadAfterFilePick = true;
+  $("dsel").value = "upload";
+  $("dsel").onchange();
+  $("dfile").click();
+};
+$("dfile").onchange = () => {
+  const file = $("dfile").files[0];
+  $("file-name").textContent = file ? file.name : "No file selected";
+  if (file && loadAfterFilePick) {
+    loadAfterFilePick = false;
+    location.hash = "#apriori";
+    $("dload").click();
+  }
 };
 
 $("dload").onclick = () => {
   if ($("dsel").value === "builtin") {
     useDataset(ORIGINAL);
-    showDataMsg("Built-in sample loaded: " + fmt(BASE.N) + " invoices.", true);
+    showDataMsg("Reference sample restored: " + fmt(BASE.N) + " invoices. Your uploaded file was not saved or overwritten.", true);
     return;
   }
   const file = $("dfile").files[0];
@@ -690,7 +949,7 @@ $("dload").onclick = () => {
     setTimeout(() => { // lets the browser show the message before the heavy work starts
       try {
         useDataset(buildDataset(parseCSV(String(reader.result)), file.name));
-        showDataMsg("Loaded " + file.name + ": " + fmt(BASE.N) + " invoices, " + fmt(BASE.items.length) + " products. Apriori was re-run.", true);
+        showDataMsg("Loaded " + file.name + " for this session: " + fmt(BASE.N) + " invoices, " + fmt(BASE.items.length) + " products. Apriori was re-run; the reference sample remains available.", true);
       } catch (e) {
         showDataMsg(e.message, false); // the previous data stays loaded
       }
@@ -702,8 +961,55 @@ $("dload").onclick = () => {
 
 // ---------- 12. Start ----------
 window.addEventListener("hashchange", showPage);
+function syncNavigationControl() {
+  const mobile = window.matchMedia("(max-width: 720px)").matches;
+  const open = mobile ? $("sidebar").classList.contains("open") : !document.querySelector(".app").classList.contains("sidebar-closed");
+  $("menu-toggle").setAttribute("aria-expanded", String(open));
+  $("menu-toggle").setAttribute("aria-label", (open ? "Close" : "Open") + " navigation");
+  $("menu-toggle").textContent = open ? "Close" : "Menu";
+}
+
+$("menu-toggle").onclick = () => {
+  if (window.matchMedia("(max-width: 720px)").matches) {
+    $("sidebar").classList.toggle("open");
+  } else {
+    document.querySelector(".app").classList.toggle("sidebar-closed");
+  }
+  syncNavigationControl();
+};
+window.addEventListener("resize", syncNavigationControl);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    if (window.matchMedia("(max-width: 720px)").matches) $("sidebar").classList.remove("open");
+    else document.querySelector(".app").classList.add("sidebar-closed");
+    syncNavigationControl();
+  }
+});
 $("psearch").oninput = renderProducts; // re-run on every keystroke
 $("rsel").onchange = showRec;          // re-run when the dropdown changes
+$("basket-filter").onchange = renderDashboard;
+document.querySelectorAll(".preset").forEach((button) => {
+  button.onclick = () => {
+    settings = { ...settings, support: +button.dataset.support, confidence: +button.dataset.confidence };
+    saveSettings();
+    fillSettingsForm();
+    runApriori();
+  };
+});
+$("rule-search").oninput = renderRuleTable;
+$("rule-sort").onchange = renderRuleTable;
+$("export-rules").onclick = () => {
+  const quote = (value) => '"' + String(value).replace(/"/g, '""') + '"';
+  const rows = result.rules.map((r) => [names(r.A), names(r.C), pct(r.support, 4), pct(r.conf, 2), r.lift.toFixed(4)]);
+  const csv = ["Antecedent,Consequent,Support,Confidence,Lift", ...rows.map((row) => row.map(quote).join(","))].join("\n");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  link.download = "retailiq-association-rules.csv";
+  link.click();
+  URL.revokeObjectURL(link.href);
+};
+$("dsel").onchange();
+syncNavigationControl();
 
 renderSummary();
 renderTransactions();

@@ -67,7 +67,10 @@ tr.hl td { background: #e4f5ec; }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .row > .card { min-width: 0; }
 .cv { position: relative; height: 280px; }
+.chart-empty { min-height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; padding: 20px; color: var(--mut); text-align: center; }
+.chart-empty[hidden] { display: none; }
 .chart-caption { margin: 8px 0 0; font-size: 12px; }
+.dashboard-scope { margin: -10px 0 16px; font-size: 12px; }
 .filter-card { margin-bottom: 16px; }
 .filter-card .inp { max-width: 360px; margin: 0 0 8px; }
 .page-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; margin: 16px 0 26px; }

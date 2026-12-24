@@ -131,6 +131,7 @@ function renderSummary() {
 // ---------- 4. Dashboard: strongest associations table ----------
 function renderDashboard() {
   const filter = $("basket-filter") ? $("basket-filter").value : "all";
+  const recordType = BASE.recordType === "reviews" ? "review" : "transaction";
   const filtered = BASE.baskets.filter((basket) => {
     if (filter === "small") return basket.length >= 1 && basket.length <= 5;
     if (filter === "medium") return basket.length >= 6 && basket.length <= 15;
@@ -165,36 +166,52 @@ function renderDashboard() {
     .slice(0, 5);
 
   $("dkpis").innerHTML = [
-    [fmt(filtered.length), "Valid transaction baskets", "Invoices in the selected basket-size range"],
-    [avgSize + " items", "Average basket size", "Unique products per basket"],
-    [fmt(filteredResult.rules.length), "Discovered Apriori rules", "Rules at the active thresholds"],
-    [top.length ? top[0].lift.toFixed(2) + "x" : "N/A", "Peak association lift", "1.0x means independent buying"]
+    [fmt(filtered.length), "Selected baskets", `${recordType} baskets in the selected size range`],
+    [filtered.length ? avgSize + " products" : "—", "Mean basket size", `Distinct products per selected ${recordType} basket`],
+    [fmt(filteredResult.rules.length), "Apriori rules", `Rules meeting current thresholds in selected baskets`],
+    [top.length ? top[0].lift.toFixed(2) + "x" : "N/A", "Peak pair lift", "Unitless; 1.0 means independent occurrence"]
   ].map(([value, label, unit]) =>
     `<div class="kpi" title="${unit}"><b>${value}</b><span>${label}</span><small>${unit}</small></div>`
   ).join("");
 
   const filterLabels = { all: "All baskets", small: "Small baskets (1-5 products)", medium: "Medium baskets (6-15 products)", large: "Large baskets (16+ products)" };
+  $("dashboard-scope").textContent = BASE.source
+    ? `Population: all cleaned ${recordType} baskets in ${BASE.source}; the segment filter uses product count, not time.`
+    : "Population: cleaned UCI Online Retail invoices from 1 Dec 2010 to 9 Dec 2011. This general retail reference sample is not party-store sales.";
   $("filter-note").textContent = filtered.length
-    ? filterLabels[filter] + ": " + fmt(filtered.length) + " of " + fmt(BASE.N) + " baskets affect the chart, KPIs and rule comparison."
-    : "No baskets match " + filterLabels[filter] + ". The charts and rule comparison are empty.";
+    ? filterLabels[filter] + ": " + fmt(filtered.length) + " of " + fmt(BASE.N) + " baskets affect all dashboard KPIs, charts, rules and insights."
+    : "No baskets match " + filterLabels[filter] + ". KPIs show no mean, charts show an empty state, and no rules or segment findings are reported.";
   $("filter-count").textContent = fmt(filtered.length) + " / " + fmt(BASE.N) + " baskets";
 
   $("dtop").innerHTML =
-    "<tr><th>Rule<th class='num'>Confidence<th class='num'>Lift</tr>" +
+    "<tr><th>Rule<th class='num'>Baskets with pair<th class='num'>Support<th class='num'>Confidence<th class='num'>Lift</tr>" +
     (top.length
-      ? top.map((r) => `<tr><td>${names(r.A)} → ${names(r.C)}</td><td class="num">${pct(r.conf, 0)}</td><td class="num">${r.lift.toFixed(2)}</td></tr>`).join("")
-      : "<tr><td colspan='3'>No rules match this filter and the current settings.</td></tr>");
+      ? top.map((r) => `<tr><td>${names(r.A)} → ${names(r.C)}</td><td class="num">${fmt(r.n)}</td><td class="num">${pct(r.support, 1)}</td><td class="num">${pct(r.conf, 0)}</td><td class="num">${r.lift.toFixed(2)}</td></tr>`).join("")
+      : `<tr><td colspan='5'>${filtered.length ? "No single-product rules match this segment and the current settings." : "No selected baskets; rule measures are unavailable."}</td></tr>`);
 
-  $("insights").innerHTML = top.length
-    ? `<div class="insight"><b>Prioritize the strongest pair.</b> ${names(top[0].A)} → ${names(top[0].C)} has ${pct(top[0].conf, 0)} confidence and ${top[0].lift.toFixed(2)} lift across ${fmt(filtered.length)} selected baskets. Feasible action: test a paired promotion or product-page recommendation, then compare basket value.</div>` +
-      (top[1]
-        ? `<div class="insight"><b>Use a lower-risk secondary bundle.</b> ${names(top[1].A)} and ${names(top[1].C)} occur together with ${top[1].lift.toFixed(2)} lift. Feasible action: pilot an in-cart bundle for this pair before changing wider store assortments.</div>`
-        : "")
-    : `<div class="insight"><b>No action can be supported yet.</b> The filter contains ${fmt(filtered.length)} baskets and produced no rules. Lower support/confidence or choose a larger basket-size range before acting.</div>`;
+  if (!filtered.length) {
+    $("insights").innerHTML =
+      `<div class="insight"><b>No segment findings.</b> The selected range contains 0 of ${fmt(BASE.N)} baskets, so product frequencies and association measures cannot be estimated. Action: select a populated range or restore All baskets.</div>` +
+      `<div class="insight"><b>Hold bundle decisions.</b> No evidence is available for this selection. Once baskets are present, pilot any supported pair against a control before rolling out a promotion.</div>`;
+  } else {
+    const rankedProducts = BASE.items
+      .map((name, i) => ({ name, count: counts[i] }))
+      .sort((a, b) => b.count - a.count);
+    const lead = rankedProducts[0];
+    const runnerUp = rankedProducts[1];
+    const popularityComparison = runnerUp && runnerUp.count !== lead.count
+      ? ` It leads the next product, ${titleCase(runnerUp.name)}, at ${fmt(runnerUp.count)} baskets.`
+      : "";
+    const associationInsight = top.length
+      ? `<div class="insight"><b>Test the strongest co-purchase.</b> ${names(top[0].A)} → ${names(top[0].C)} appears together in ${fmt(top[0].n)} of ${fmt(filtered.length)} selected baskets (${pct(top[0].support, 1)} support); confidence is ${pct(top[0].conf, 0)} and lift is ${top[0].lift.toFixed(2)}. Association is not proof of incremental sales. Action: pilot a cross-sell against a control and compare attach rate and basket value.</div>`
+      : `<div class="insight"><b>No pair meets the current thresholds.</b> Apriori found no single-product rule in ${fmt(filtered.length)} selected baskets. Action: review the thresholds or broaden the segment before considering a bundle test.</div>`;
+    const popularityInsight = `<div class="insight"><b>Use the most-present product as a reach candidate.</b> ${titleCase(lead.name)} appears in ${fmt(lead.count)} of ${fmt(filtered.length)} selected baskets (${pct(lead.count / filtered.length, 1)}).${popularityComparison} Action: make it an add-on test candidate, and measure whether the offer increases items or value per basket.</div>`;
+    $("insights").innerHTML = associationInsight + popularityInsight;
+  }
 
-  drawChart(counts);
-  drawBasketChart(filtered);
-  drawLiftChart(top);
+  drawChart(counts, filtered.length > 0);
+  drawBasketChart(filtered, filter);
+  drawLiftChart(top, filtered.length > 0);
 }
 
 // ---------- 5. Transactions page ----------
@@ -444,8 +461,22 @@ let basketChart = null;
 let matrixChart = null;
 let selectedRule = null;
 
-function drawChart(filteredCounts) {
+function showChartEmpty(canvas, empty, message) {
+  canvas.hidden = Boolean(message);
+  empty.textContent = message || "";
+  empty.hidden = !message;
+}
+
+function drawChart(filteredCounts, hasRecords = BASE.N > 0) {
   const canvas = $("ch");
+  const empty = $("ch-empty");
+  if (!hasRecords) {
+    if (chart) chart.destroy();
+    chart = null;
+    showChartEmpty(canvas, empty, "No selected baskets to chart.");
+    return;
+  }
+  showChartEmpty(canvas, empty, "");
   if (canvas.offsetParent === null) return; // page is hidden: a hidden canvas has no size
 
   const counts = filteredCounts || BASE.counts;
@@ -461,56 +492,75 @@ function drawChart(filteredCounts) {
     data: {
       labels: ranked.map((x) => { const t = titleCase(x.name); return t.length > 28 ? t.slice(0, 27) + "…" : t; }),
       datasets: [
-        { label: "Invoices", data: ranked.map((x) => x.count), backgroundColor: "#efb91f", borderRadius: 4 },
+        { label: "Selected baskets", data: ranked.map((x) => x.count), backgroundColor: "#efb91f", borderRadius: 4 },
       ],
     },
     options: {
       indexAxis: "y",
       maintainAspectRatio: false,
       plugins: { legend: { display: false } },
-      scales: { x: { beginAtZero: true, title: { display: true, text: "Invoices" } } }
+      scales: { x: { beginAtZero: true, title: { display: true, text: "Selected baskets containing product" } } }
     },
   });
 }
 
-function drawBasketChart(filtered) {
+function drawBasketChart(filtered, segment = "all") {
   const canvas = $("chbasket");
+  const empty = $("chbasket-empty");
+  if (!filtered.length) {
+    if (basketChart) basketChart.destroy();
+    basketChart = null;
+    showChartEmpty(canvas, empty, "No selected baskets to chart.");
+    return;
+  }
+  showChartEmpty(canvas, empty, "");
   if (canvas.offsetParent === null) return;
   if (!window.Chart) return;
   if (basketChart) basketChart.destroy();
 
-  const buckets = [
-    ["1 item", 0],
-    ["2 items", 0],
-    ["3 items", 0],
-    ["4 items", 0],
-    ["5+ items", 0]
-  ];
+  const ranges = {
+    all: [["0 items", 0, 0], ["1 item", 1, 1], ["2 items", 2, 2], ["3 items", 3, 3], ["4 items", 4, 4], ["5+ items", 5, Infinity]],
+    small: [["1 item", 1, 1], ["2 items", 2, 2], ["3 items", 3, 3], ["4 items", 4, 4], ["5 items", 5, 5]],
+    medium: [["6-8 items", 6, 8], ["9-11 items", 9, 11], ["12-15 items", 12, 15]],
+    large: [["16-20 items", 16, 20], ["21-30 items", 21, 30], ["31+ items", 31, Infinity]]
+  };
+  const buckets = (ranges[segment] || ranges.all).map(([label, min, max]) => [label, min, max, 0]);
   filtered.forEach((basket) => {
-    const size = basket.length;
-    if (size === 1) buckets[0][1]++;
-    else if (size === 2) buckets[1][1]++;
-    else if (size === 3) buckets[2][1]++;
-    else if (size === 4) buckets[3][1]++;
-    else if (size >= 5) buckets[4][1]++;
+    const bucket = buckets.find(([, min, max]) => basket.length >= min && basket.length <= max);
+    if (bucket) bucket[3]++;
   });
 
   basketChart = new Chart(canvas, {
     type: "bar",
     data: {
       labels: buckets.map((x) => x[0]),
-      datasets: [{ label: "Invoices", data: buckets.map((x) => x[1]), backgroundColor: ["#e6a400", "#f0b90b", "#4f46e5", "#2563eb", "#3b82f6"], borderRadius: 4 }]
+      datasets: [{ label: "Selected baskets", data: buckets.map((x) => x[3]), backgroundColor: ["#e6a400", "#f0b90b", "#4f46e5", "#2563eb", "#3b82f6", "#16825a"], borderRadius: 4 }]
     },
     options: {
       maintainAspectRatio: false,
       plugins: { legend: { display: false } },
-      scales: { y: { beginAtZero: true, title: { display: true, text: "Invoices" } } }
+      scales: {
+        x: { title: { display: true, text: "Distinct products per basket" } },
+        y: { beginAtZero: true, title: { display: true, text: "Selected baskets" } }
+      }
     }
   });
 }
 
-function drawLiftChart(top) {
+function drawLiftChart(top, hasRecords = BASE.N > 0) {
   const canvas = $("chlift");
+  const empty = $("chlift-empty");
+  if (!hasRecords || !top.length) {
+    if (liftChart) liftChart.destroy();
+    liftChart = null;
+    showChartEmpty(
+      canvas,
+      empty,
+      hasRecords ? "No single-product rules meet the current thresholds in this segment." : "No selected baskets to chart."
+    );
+    return;
+  }
+  showChartEmpty(canvas, empty, "");
   if (canvas.offsetParent === null) return;
   if (!window.Chart) return;
   if (liftChart) liftChart.destroy();

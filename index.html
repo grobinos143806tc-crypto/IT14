@@ -128,8 +128,9 @@
       <div><label>Decision question</label>Which products co-occur strongly enough to justify a bundle, promotion, or recommended add-on?</div>
     </div>
   </div>
+  <p class="sub dashboard-scope" id="dashboard-scope"></p>
   <div class="card filter-card">
-    <div class="filter-heading"><div><label for="basket-filter">Active basket segment</label><p class="sub" id="filter-note" style="margin:0"></p></div><span class="filter-count" id="filter-count"></span></div>
+    <div class="filter-heading"><div><label for="basket-filter">Active basket segment</label><p class="sub" id="filter-note" aria-live="polite" style="margin:0"></p></div><span class="filter-count" id="filter-count"></span></div>
     <select class="inp" id="basket-filter">
    <option value="all">All baskets</option>
    <option value="small">Small: 1-5 products</option>
@@ -137,30 +138,31 @@
    <option value="large">Large: 16+ products</option>
     </select>
   </div>
-  <div class="kpis" id="dkpis"></div>
+  <div class="kpis" id="dkpis" aria-live="polite"></div>
     <p class="sub" id="dcap"></p>
       <p class="sub" id="dcheck" style="margin-top:-12px"></p>
   <div class="row">
     <div class="card">
-      <h2>Most Purchased Products</h2>
-      <div class="cv"><canvas id="ch"></canvas></div>
-   <p class="sub chart-caption">Original data: invoices containing each product.</p>
+      <h2>Which products reach the most selected baskets?</h2>
+     <div class="cv"><canvas id="ch"></canvas><p class="chart-empty" id="ch-empty" aria-live="polite" hidden></p></div>
+   <p class="sub chart-caption">Original data: count of selected baskets containing each product.</p>
     </div>
     <div class="card">
-   <h2>Basket Size Comparison</h2>
-   <div class="cv"><canvas id="chbasket"></canvas></div>
-   <p class="sub chart-caption">Original data: count of unique products per basket.</p>
+   <h2>How are the selected baskets distributed by size?</h2>
+   <div class="cv"><canvas id="chbasket"></canvas><p class="chart-empty" id="chbasket-empty" aria-live="polite" hidden></p></div>
+   <p class="sub chart-caption">Original data: every selected basket grouped by its distinct product count.</p>
     </div>
   </div>
   <div class="row">
     <div class="card">
-   <h2>Strongest Product Associations</h2>
-   <div class="cv"><canvas id="chlift"></canvas></div>
-   <p class="sub chart-caption">Apriori output: lift for the top product pairs.</p>
+   <h2>Which product pairs are bought together above chance?</h2>
+   <div class="cv"><canvas id="chlift"></canvas><p class="chart-empty" id="chlift-empty" aria-live="polite" hidden></p></div>
+   <p class="sub chart-caption">Apriori output: top pair lift; 1.0 means independent occurrence. Compare confidence and support in the table below.</p>
     </div>
   </div>
   <div class="card">
-    <h2>Top Rules Comparison</h2>
+    <h2>How do the strongest product pairs compare?</h2>
+   <p class="sub">Support is the share of selected baskets containing both products; confidence is the chance the consequent appears when the antecedent does; lift compares co-occurrence with independence.</p>
     <table id="dtop"></table>
   </div>
   <div class="card">

@@ -17,9 +17,24 @@ const titleCase = (s) =>
 const names = (list) => list.map((i) => titleCase(BASE.items[i])).join(" + ");
 
 // ---------- 2. Settings and the Apriori run ----------
-const DEFAULTS = { support: 2, confidence: 50, lift: 1.2, theme: "light" }; // support and confidence in %
+const DEFAULTS = { support: 2, confidence: 50, lift: 1.2, featureLimit: 200, theme: "light" }; // support and confidence in %
 let settings = { ...DEFAULTS };
 let result = null;
+let fullDataset = null;
+
+function featureLimitFor(dataset) {
+  return Math.min(Math.max(1, Math.floor(Number(settings.featureLimit) || DEFAULTS.featureLimit)), dataset.items.length);
+}
+
+function datasetWithFeatureLimit(dataset) {
+  const limit = featureLimitFor(dataset);
+  return {
+    ...dataset,
+    items: dataset.items.slice(0, limit),
+    counts: dataset.counts.slice(0, limit),
+    baskets: dataset.baskets.map((basket) => basket.filter((item) => item < limit)),
+  };
+}
 
 // Always calculate the headline values from the active dataset.  Uploaded
 // files replace BASE, so these values cannot fall back to the reference sample.
@@ -79,7 +94,7 @@ function renderSummary() {
   const averageBasket = metrics.averageBasket;
   const validRecords = Number.isFinite(s.valid) ? s.valid : s.raw;
 
-  $("dataset-badge").innerHTML = `<b>${BASE.source ? "Temporary CSV" : "Reference sample"}</b><span>${BASE.source ? escapeHTML(BASE.source) : "UCI Online Retail"}</span><small>${fmt(BASE.N)} ${recordType === "reviews" ? "review" : "transaction"} baskets · ${fmt(BASE.items.length)} analysed features</small>`;
+  $("dataset-badge").innerHTML = `<b>${BASE.source ? "Temporary CSV" : "Built-in dataset"}</b><span>${BASE.source ? escapeHTML(BASE.source) : "item_sets_500 — SYP Party Needs and Balloons"}</span><small>${fmt(BASE.N)} ${recordType === "reviews" ? "review" : "transaction"} baskets · ${fmt(BASE.items.length)} analysed features</small>`;
 
   const kpis = [
     [recordLabel, fmt(metrics.baskets), `${fmt(metrics.baskets)} ${recordType === "reviews" ? "review" : "transaction"} baskets in the active dataset`],
@@ -97,14 +112,14 @@ function renderSummary() {
     // [label, count, why]  (negative numbers are removed rows)
   const rows = [
     ["Raw records", s.raw, "Every product line in the file."],
-    ["Missing invoice, stock code or description", -s.missing, "A line with no product name cannot join a basket."],
-    ["Cancelled invoices (prefix C)", -s.cancel, "Returns are not purchases."],
-    ["Zero or negative quantity or price", -s.badqp, "Corrections and write-offs, not sales."],
-    ["Non-product codes (postage, fees)", -s.nonprod, "Stock codes that do not start with a digit are service lines."],
+    ["Missing basket ID or product", -s.missing, "A record with no product name cannot join a basket."],
+    ["Cancelled records", -s.cancel, "Returns are not purchases."],
+    ["Invalid quantity or price", -s.badqp, "Corrections and write-offs, not sales."],
+    ["Non-product records", -s.nonprod, "Fees and service records are not products."],
     ["Valid records", s.valid, "Lines kept for the analysis."],
-    ["Transaction baskets (invoices)", BASE.N, "One basket = all distinct products on one invoice."],
+    ["Product baskets", BASE.N, "One basket = the distinct products in one record."],
     ["Unique products", s.products, ""],
-    ["Products analysed", BASE.items.length, "The most frequently bought products."],
+    ["Products analysed", BASE.items.length, "User-selected limit: the most frequent products."],
   ];
   $("prep").innerHTML =
     "<tr><th>Step<th class='num'>Count<th>Why</tr>" +
@@ -114,15 +129,13 @@ function renderSummary() {
 
   // Dataset facts table (the "Dataset" card)
   const info = [
-    ["Source", BASE.source ? "Temporary uploaded file: " + escapeHTML(BASE.source) + ". The built-in UCI Online Retail sample remains available from Load or Select Data." : "Built-in reference sample: Chen, D. (2015). Online Retail [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5BW33"],
-    ["Records", fmt(s.raw) + " raw rows. " + (BASE.recordType === "reviews" ? "One record represents one review basket and its identified products." : BASE.source ? "One row represents one uploaded product line on a transaction." : "One row represents one product line on one invoice.")],
+    ["Source", BASE.source ? "Temporary uploaded file: " + escapeHTML(BASE.source) + ". The built-in item_sets_500 sample remains available from Load or Select Data." : "Built-in dataset: item_sets_500_fixed_apriori-ready.csv from SYP Party Needs and Balloons."],
+    ["Records", fmt(s.raw) + " raw rows. " + (BASE.recordType === "reviews" ? "One record represents one review basket and its identified products." : "One row represents one product basket.")],
     ["Analysis purpose", "Find frequently co-occurring party products for itemsets, bundles, cross-sells, and recommendations."],
     ["Used by the model", "Basket/Review ID (the record) and Product (the item)."],
-    ["Used for cleaning only", "StockCode, Quantity, UnitPrice."],
-    ["Set aside, not used", "InvoiceDate, CustomerID, Country. Apriori is unsupervised, so there is no outcome label to predict." +
-       (BASE.source ? "" : " CustomerID is blank on 135,080 of 541,909 rows (24.9%), so invoices, not customers, define the baskets.")],
-    ...(BASE.source ? [] : [["Coverage", "1 Dec 2010 to 9 Dec 2011, 25,900 invoices, 4,372 customers, 38 countries (raw file)."]]),
-    ["Encoding", "Each invoice becomes a yes/no list over the " + BASE.items.length + " most frequent products."],
+    ["Used for cleaning only", "Date, where present."],
+    ["Set aside, not used", "Date. Apriori is unsupervised, so there is no outcome label to predict."],
+    ["Encoding", "Each basket becomes a yes/no list over the " + BASE.items.length + " most frequent products."],
     ["Scaling", "None. Apriori checks whether a product is present, not how many were bought."],
   ];
   $("dsinfo").innerHTML = info.map(([k, v]) => `<tr><td><b>${k}</b><td>${v}</tr>`).join("");
@@ -177,7 +190,7 @@ function renderDashboard() {
   const filterLabels = { all: "All baskets", small: "Small baskets (1-5 products)", medium: "Medium baskets (6-15 products)", large: "Large baskets (16+ products)" };
   $("dashboard-scope").textContent = BASE.source
     ? `Population: all cleaned ${recordType} baskets in ${BASE.source}; the segment filter uses product count, not time.`
-    : "Population: cleaned UCI Online Retail invoices from 1 Dec 2010 to 9 Dec 2011. This general retail reference sample is not party-store sales.";
+    : "Population: 500 product baskets in item_sets_500 from SYP Party Needs and Balloons.";
   $("filter-note").textContent = filtered.length
     ? filterLabels[filter] + ": " + fmt(filtered.length) + " of " + fmt(BASE.N) + " baskets affect all dashboard KPIs, charts, rules and insights."
     : "No baskets match " + filterLabels[filter] + ". KPIs show no mean, charts show an empty state, and no rules or segment findings are reported.";
@@ -253,8 +266,8 @@ function renderTransactions() {
 
   $("tnote").textContent =
     "Counts include only the " + BASE.items.length + " most frequent products. " +
-        (empty ? fmt(empty) + " invoices (" + pct(empty / BASE.N) + ") contain none of them, so the first two percentages do not add up to 100%, and those invoices count as 0 in the average. " : "") +
-    "Basket numbers show the position in the cleaned data, not the invoice number.";
+        (empty ? fmt(empty) + " baskets (" + pct(empty / BASE.N) + ") contain none of them, so the first two percentages do not add up to 100%, and those baskets count as 0 in the average. " : "") +
+    "Basket numbers show the position in the cleaned data, not the source transaction number.";
 }
 
 // ---------- 6. Products page ----------
@@ -340,7 +353,7 @@ function renderReport() {
 
   $("rep").innerHTML = `
     <h2>RetailIQ Party Product Itemset Report</h2>
-       <p class="sub">${BASE.source ? "Uploaded file: " + escapeHTML(BASE.source) : "Online Retail dataset"}. Generated ${new Date().toLocaleDateString("en-US", { dateStyle: "long" })}.</p>
+       <p class="sub">${BASE.source ? "Uploaded file: " + escapeHTML(BASE.source) : "item_sets_500 — SYP Party Needs and Balloons"}. Generated ${new Date().toLocaleDateString("en-US", { dateStyle: "long" })}.</p>
 
     <h3>1. Data preparation</h3>
     <ul class="act">
@@ -348,7 +361,7 @@ function renderReport() {
       ${li("Removed: " + fmt(s.missing) + " with missing fields, " + fmt(s.cancel) + " cancelled, " +
            fmt(s.badqp) + " with zero or negative quantity or price, " + fmt(s.nonprod) + " non-product codes.")}
       ${li(fmt(s.valid) + " valid records were grouped into " + fmt(BASE.N) +
-           " invoice baskets covering " + fmt(s.products) + " products.")}
+           " product baskets covering " + fmt(s.products) + " products.")}
     </ul>
 
     <h3>2. Apriori settings and results</h3>
@@ -394,6 +407,8 @@ function fillSettingsForm() {
   $("sms").value = settings.support;
   $("smc").value = settings.confidence;
   $("sml").value = settings.lift;
+  $("sfeaturelimit").value = settings.featureLimit;
+  $("sfeaturelimit").max = (fullDataset || BASE).items.length;
     $("rs").value = settings.support;
   $("rc").value = settings.confidence;
   $("rl").value = settings.lift;
@@ -426,19 +441,21 @@ $("sapply").onclick = () => {
   const support = +$("sms").value;
   const confidence = +$("smc").value;
   const lift = +$("sml").value;
+  const featureLimit = Math.floor(+$("sfeaturelimit").value);
 
-  if (!(support > 0 && support <= 100) || !(confidence > 0 && confidence <= 100) || !(lift >= 0)) {
-    $("sstatus").textContent = "Enter a support and confidence between 0 and 100, and a lift of 0 or more.";
+  if (!(support > 0 && support <= 100) || !(confidence > 0 && confidence <= 100) || !(lift >= 0) || !(featureLimit >= 1 && featureLimit <= (fullDataset || BASE).items.length)) {
+    $("sstatus").textContent = "Enter support and confidence between 0 and 100, lift of 0 or more, and a product-feature limit within the available range.";
     return;
   }
-  settings = { ...settings, support, confidence, lift };
+  settings = { ...settings, support, confidence, lift, featureLimit };
   saveSettings();
+  Object.assign(BASE, datasetWithFeatureLimit(fullDataset || BASE));
   runApriori();
   $("sstatus").textContent = "Saved. Found " + fmt(result.rules.length) + " rules.";
 };
 
 $("sreset").onclick = () => {
-  settings = { ...DEFAULTS };
+  settings = { ...DEFAULTS, featureLimit: Math.min(DEFAULTS.featureLimit, (fullDataset || BASE).items.length) };
   fillSettingsForm();
   applyTheme(settings.theme);
   saveSettings();
@@ -842,7 +859,6 @@ const REQUIRED = ["InvoiceNo", "Description"];
 const REVIEW_REQUIRED = ["ReviewID", "Product"];
 const SCRAPED_REQUIRED = ["BuyerUsername", "Products in the Basket"];
 const ITEMSET_REQUIRED = ["TransactionNo", "Items"];
-const TOP_PRODUCTS = 200;
 const MIN_INVOICES = 2;
 
 // CSV text -> list of rows (handles quoted cells such as "MUG, RED")
@@ -913,10 +929,10 @@ function buildDataset(rows, fileName) {
     throw new Error("Only " + N + " valid invoices were found after cleaning (" + st.valid + " valid rows of " + st.raw +
       "). At least " + MIN_INVOICES + " are needed. Check that each review has a BuyerUsername and Products in the Basket value.");
 
-  // keep the most frequent products
+  // Keep all products here. The Settings page applies the user's feature limit.
   const freq = new Map();
   invoices.forEach((set) => set.forEach((d) => freq.set(d, (freq.get(d) || 0) + 1)));
-  const top = [...freq.entries()].sort((a, b) => b[1] - a[1]).slice(0, TOP_PRODUCTS);
+  const top = [...freq.entries()].sort((a, b) => b[1] - a[1]);
   const index = new Map(top.map(([name], i) => [name, i]));
 
   const baskets = [...invoices.values()].map((set) =>
@@ -940,7 +956,9 @@ function buildDataset(rows, fileName) {
 
 // swap the data in and redraw every page that uses it
 function useDataset(d) {
-  Object.assign(BASE, d);
+  fullDataset = d;
+  Object.assign(BASE, datasetWithFeatureLimit(fullDataset));
+  fillSettingsForm();
   sweep = null; // the validation table must be rebuilt for the new data
   renderSummary();
   renderTransactions();
@@ -990,7 +1008,7 @@ $("dfile").onchange = () => {
 $("dload").onclick = () => {
   if ($("dsel").value === "builtin") {
     useDataset(ORIGINAL);
-    showDataMsg("Reference sample restored: " + fmt(BASE.N) + " invoices. Your uploaded file was not saved or overwritten.", true);
+    showDataMsg("Built-in item_sets_500 sample restored: " + fmt(BASE.N) + " product baskets. Your uploaded file was not saved or overwritten.", true);
     return;
   }
   const file = $("dfile").files[0];
@@ -1004,7 +1022,7 @@ $("dload").onclick = () => {
     setTimeout(() => { // lets the browser show the message before the heavy work starts
       try {
         useDataset(buildDataset(parseCSV(String(reader.result)), file.name));
-        showDataMsg("Loaded " + file.name + " for this session: " + fmt(BASE.N) + " transaction baskets, " + fmt(BASE.items.length) + " products. Apriori was re-run; the reference sample remains available.", true);
+        showDataMsg("Loaded " + file.name + " for this session: " + fmt(BASE.N) + " product baskets, " + fmt(BASE.items.length) + " analysed products. Apriori was re-run; the item_sets_500 sample remains available.", true);
       } catch (e) {
         showDataMsg(e.message, false); // the previous data stays loaded
       }
@@ -1066,9 +1084,12 @@ $("export-rules").onclick = () => {
 $("dsel").onchange();
 syncNavigationControl();
 
+loadSettings();
+fullDataset = ORIGINAL;
+settings.featureLimit = featureLimitFor(fullDataset);
+Object.assign(BASE, datasetWithFeatureLimit(fullDataset));
 renderSummary();
 renderTransactions();
 renderProducts();
-loadSettings();
 runApriori(); // also draws the Dashboard table, Recommendations and Report
 showPage();

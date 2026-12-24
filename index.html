@@ -37,7 +37,7 @@
             <div>
               <label for="dsel">Data source</label>
               <select class="inp" id="dsel">
-                <option value="builtin">Reference sample — UCI Online Retail</option>
+                <option value="builtin">Built-in sample — item_sets_500 (SYP Party Needs and Balloons)</option>
                 <option value="upload">Upload a party-product basket CSV</option>
               </select>
             </div>
@@ -53,7 +53,7 @@
             <span><code>TransactionNo + Items</code> for party-product baskets (items separated with <code>|</code>), <code>InvoiceNo + Description</code>, <code>ReviewID + Product</code>, or <code>BuyerUsername + Products in the Basket</code>.</span>
             <small>Your file is analysed only in this browser session. A selected CSV loads automatically.</small>
           </div>
-          <div class="ctl data-actions"><button id="dload" type="button">Restore reference sample</button></div>
+          <div class="ctl data-actions"><button id="dload" type="button">Restore item_sets_500 sample</button></div>
           <p class="sub" id="dmsg" role="alert" style="margin:10px 0 0"></p>
         </div>
                 <div class="card">
@@ -124,7 +124,7 @@
     <div class="section-kicker">Target user, decision &amp; question</div>
     <div class="g3">
       <div><label>Purpose</label>Identify party products that belong together in a basket for bundles, cross-sells, and recommendations.</div>
-      <div><label>Data source &amp; unit</label>Each invoice or review ID is converted into one distinct-product basket.</div>
+      <div><label>Data source &amp; unit</label>Each record in item_sets_500 is one distinct-product basket from SYP Party Needs and Balloons.</div>
       <div><label>Decision question</label>Which products co-occur strongly enough to justify a bundle, promotion, or recommended add-on?</div>
     </div>
   </div>
@@ -172,7 +172,7 @@
 </section>
       <section class="page" id="page-transactions" hidden>
   <h1>Transactions</h1>
-  <p class="sub">Invoice baskets used for the analysis. Each invoice is one basket.</p>
+  <p class="sub">Product baskets used for the analysis. Each item_sets_500 record is one basket.</p>
   <div class="kpis" id="tkpis"></div>
   <div class="card">
     <h2>Sample Baskets</h2>
@@ -182,7 +182,7 @@
 </section>
       <section class="page" id="page-products" hidden>
   <h1>Products</h1>
-  <p class="sub">The most frequently purchased products, with the share of invoices that contain them.</p>
+  <p class="sub">Products included in the analysis, with the share of baskets that contain them.</p>
   <div class="card">
     <input class="inp" id="psearch" type="search" placeholder="Search products" aria-label="Search products">
     <table id="ptable"></table>
@@ -215,6 +215,11 @@
       <div><label for="sms">Min support (%)</label><input class="inp" id="sms" type="number" step="0.1"></div>
       <div><label for="smc">Min confidence (%)</label><input class="inp" id="smc" type="number" step="1"></div>
       <div><label for="sml">Min lift</label><input class="inp" id="sml" type="number" step="0.1"></div>
+    </div>
+    <div style="margin-top:16px">
+      <label for="sfeaturelimit">Analyzed product features</label>
+      <input class="inp" id="sfeaturelimit" type="number" min="1" step="1" aria-describedby="sfeaturelimit-help">
+      <p class="sub" id="sfeaturelimit-help" style="margin:8px 0 0">Choose how many of the most frequent products to include. A lower limit runs faster; all remaining products stay out of the Apriori model.</p>
     </div>
     <div class="ctl">
       <button id="sapply">Save and run</button>

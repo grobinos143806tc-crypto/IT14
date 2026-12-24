@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>RetailIQ | SYP Party Needs</title>
+  <title>RetailIQ | Party Product Itemsets</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="style.css">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
@@ -10,7 +10,7 @@
 <body>
   <div class="app">
     <aside id="sidebar" aria-label="Main navigation">
-      <div class="brand">RetailIQ<small>SYP Party Needs &amp; Balloons</small></div>
+      <div class="brand">RetailIQ<small>Party product itemsets &amp; association analysis</small></div>
       <a class="nav" href="#dashboard" data-page="dashboard">Overview</a>
       <a class="nav" href="#apriori" data-page="apriori">Apriori Workbench</a>
       <a class="nav" href="#recommendations" data-page="recommendations">Recommender</a>
@@ -26,30 +26,34 @@
 
       <section class="page" id="page-apriori" hidden>
         <div class="page-heading">
-          <div><h1>Apriori Workbench &amp; Association Rules</h1><p class="sub" id="wb-meta">Products frequently mentioned or purchased together for SYP Party Needs &amp; Balloons.</p></div>
+          <div><h1>Party Product Itemsets &amp; Association Rules</h1><p class="sub" id="wb-meta">Discover party products that are frequently purchased or mentioned together.</p></div>
           <button class="quiet-action" id="export-rules" type="button">Export rules CSV</button>
         </div>
         <div class="kpis" id="kpis" aria-live="polite"></div>
         <div class="card model-strip" id="wb-model" aria-live="polite"></div>
                 <div class="card">
           <h2>Load or Select Data</h2>
-          <div class="g3">
+          <div class="data-source-grid">
             <div>
               <label for="dsel">Data source</label>
               <select class="inp" id="dsel">
                 <option value="builtin">Reference sample — UCI Online Retail</option>
-                <option value="upload">Upload my own CSV (temporary analysis)</option>
+                <option value="upload">Upload a party-product basket CSV</option>
               </select>
             </div>
-            <div>
+            <div class="file-field">
               <label for="dfile">CSV file</label>
               <input class="inp" id="dfile" type="file" accept=".csv" hidden>
               <button class="alt file-button" id="file-trigger" type="button">Choose CSV file</button>
               <span class="file-name" id="file-name">No file selected</span>
             </div>
           </div>
-          <p class="sub" style="font-size:12px; margin:0 0 12px">The UCI Online Retail dataset is always kept as the built-in reference sample. Uploading a CSV only changes this browser session. Scraped product-review files are accepted using <b>BuyerUsername</b> and <b>Products in the Basket</b>; <b>Date</b> is used when present to separate a buyer's baskets. <b>ReviewID</b> + <b>Product</b> and <b>InvoiceNo</b> + <b>Description</b> also work. Quantity and UnitPrice are optional.</p>
-          <div class="ctl"><button id="dload">Load data</button></div>
+          <div class="upload-help">
+            <b>Supported CSV layouts</b>
+            <span><code>TransactionNo + Items</code> for party-product baskets (items separated with <code>|</code>), <code>InvoiceNo + Description</code>, <code>ReviewID + Product</code>, or <code>BuyerUsername + Products in the Basket</code>.</span>
+            <small>Your file is analysed only in this browser session. A selected CSV loads automatically.</small>
+          </div>
+          <div class="ctl data-actions"><button id="dload" type="button">Restore reference sample</button></div>
           <p class="sub" id="dmsg" role="alert" style="margin:10px 0 0"></p>
         </div>
                 <div class="card">
@@ -113,13 +117,13 @@
 
      <section class="page" id="page-dashboard" hidden>
   <div class="page-heading">
-    <div><h1>Retail Decision Support Overview</h1><p class="sub">Retail relationship analysis for SYP Party Needs &amp; Balloons.</p></div>
+    <div><h1>Party Product Itemset Overview</h1><p class="sub">Explore product combinations to inform bundles, cross-sells, and recommendations.</p></div>
     <a class="quiet-action" href="#apriori">Explore association rules</a>
   </div>
     <div class="card overview-context">
     <div class="section-kicker">Target user, decision &amp; question</div>
     <div class="g3">
-      <div><label>Decision owner</label>Store managers and marketing staff deciding which party products to bundle or cross-sell.</div>
+      <div><label>Purpose</label>Identify party products that belong together in a basket for bundles, cross-sells, and recommendations.</div>
       <div><label>Data source &amp; unit</label>Each invoice or review ID is converted into one distinct-product basket.</div>
       <div><label>Decision question</label>Which products co-occur strongly enough to justify a bundle, promotion, or recommended add-on?</div>
     </div>

@@ -1,5 +1,5 @@
 // ============================================================
-// app.js - RetailIQ
+// app.js - Party Product Itemsets
 // Needs data.js (BASE), apriori.js (apriori) and Chart.js (Chart)
 // ============================================================
 
@@ -116,7 +116,7 @@ function renderSummary() {
   const info = [
     ["Source", BASE.source ? "Temporary uploaded file: " + escapeHTML(BASE.source) + ". The built-in UCI Online Retail sample remains available from Load or Select Data." : "Built-in reference sample: Chen, D. (2015). Online Retail [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C5BW33"],
     ["Records", fmt(s.raw) + " raw rows. " + (BASE.recordType === "reviews" ? "One record represents one review basket and its identified products." : BASE.source ? "One row represents one uploaded product line on a transaction." : "One row represents one product line on one invoice.")],
-    ["Target research sample", "500 Shopee customer reviews, to be collected personally from SYP Party Needs & Balloons."],
+    ["Analysis purpose", "Find frequently co-occurring party products for itemsets, bundles, cross-sells, and recommendations."],
     ["Used by the model", "Basket/Review ID (the record) and Product (the item)."],
     ["Used for cleaning only", "StockCode, Quantity, UnitPrice."],
     ["Set aside, not used", "InvoiceDate, CustomerID, Country. Apriori is unsupervised, so there is no outcome label to predict." +
@@ -322,7 +322,7 @@ function renderReport() {
   const li = (text) => `<li>${text}</li>`;
 
   $("rep").innerHTML = `
-    <h2>RetailIQ Apriori Report</h2>
+    <h2>RetailIQ Party Product Itemset Report</h2>
        <p class="sub">${BASE.source ? "Uploaded file: " + escapeHTML(BASE.source) : "Online Retail dataset"}. Generated ${new Date().toLocaleDateString("en-US", { dateStyle: "long" })}.</p>
 
     <h3>1. Data preparation</h3>
@@ -791,6 +791,7 @@ const ORIGINAL = { ...BASE, source: null }; // backup of the built-in dataset
 const REQUIRED = ["InvoiceNo", "Description"];
 const REVIEW_REQUIRED = ["ReviewID", "Product"];
 const SCRAPED_REQUIRED = ["BuyerUsername", "Products in the Basket"];
+const ITEMSET_REQUIRED = ["TransactionNo", "Items"];
 const TOP_PRODUCTS = 200;
 const MIN_INVOICES = 2;
 
@@ -827,14 +828,15 @@ function buildDataset(rows, fileName) {
   const hasInvoiceFormat = REQUIRED.every((c) => header.includes(c.toLowerCase()));
   const hasReviewFormat = REVIEW_REQUIRED.every((c) => header.includes(c.toLowerCase()));
   const hasScrapedFormat = SCRAPED_REQUIRED.every((c) => header.includes(c.toLowerCase()));
-  if (!hasInvoiceFormat && !hasReviewFormat && !hasScrapedFormat) {
-    throw new Error("Could not identify a product-basket layout. Use ReviewID + Product, InvoiceNo + Description, or the scraped-review columns BuyerUsername + Products in the Basket. Your file has: " + rows[0].map((h) => h.trim()).join(", "));
+  const hasItemsetFormat = ITEMSET_REQUIRED.every((c) => header.includes(c.toLowerCase()));
+  if (!hasInvoiceFormat && !hasReviewFormat && !hasScrapedFormat && !hasItemsetFormat) {
+    throw new Error("Could not identify a product-basket layout. Use TransactionNo + Items, ReviewID + Product, InvoiceNo + Description, or BuyerUsername + Products in the Basket. Your file has: " + rows[0].map((h) => h.trim()).join(", "));
   }
 
   const iDate = header.indexOf("date");
   const iBuyer = header.indexOf("buyerusername");
-  const iInv = hasReviewFormat ? header.indexOf("reviewid") : hasInvoiceFormat ? header.indexOf("invoiceno") : -1;
-  const iDesc = hasReviewFormat ? header.indexOf("product") : hasInvoiceFormat ? header.indexOf("description") : header.indexOf("products in the basket");
+  const iInv = hasReviewFormat ? header.indexOf("reviewid") : hasInvoiceFormat ? header.indexOf("invoiceno") : hasItemsetFormat ? header.indexOf("transactionno") : -1;
+  const iDesc = hasReviewFormat ? header.indexOf("product") : hasInvoiceFormat ? header.indexOf("description") : hasItemsetFormat ? header.indexOf("items") : header.indexOf("products in the basket");
   const iQty = header.indexOf("quantity"), iPrice = header.indexOf("unitprice");
   const iStock = header.indexOf("stockcode");
   const data = rows.slice(1);
@@ -852,7 +854,7 @@ function buildDataset(rows, fileName) {
     st.valid++;
     if (!invoices.has(inv)) invoices.set(inv, new Set());
     // Scraped review exports may place multiple products in one quoted cell.
-    const products = hasScrapedFormat ? desc.split(/\s*[;|]\s*/).filter(Boolean) : [desc];
+    const products = (hasScrapedFormat || hasItemsetFormat) ? desc.split(/\s*[;|]\s*/).filter(Boolean) : [desc];
     products.forEach((product) => invoices.get(inv).add(product));
   });
 
@@ -882,7 +884,7 @@ function buildDataset(rows, fileName) {
     N,
     val: {},
     source: fileName,
-    recordType: hasInvoiceFormat ? "transactions" : "reviews"
+    recordType: (hasInvoiceFormat || hasItemsetFormat) ? "transactions" : "reviews"
   };
 }
 
@@ -903,9 +905,12 @@ function showDataMsg(text, ok) {
 }
 
 $("dsel").onchange = () => {
-  $("dfile").hidden = $("dsel").value !== "upload";
+  // The native input is deliberately kept hidden: the styled button below is
+  // the only file picker, avoiding duplicate "Choose file" controls.
+  $("dfile").hidden = true;
   $("file-trigger").hidden = $("dsel").value !== "upload";
   $("file-name").hidden = $("dsel").value !== "upload";
+  $("dload").hidden = $("dsel").value !== "builtin";
   $("dmsg").textContent = "";
 };
 
@@ -949,7 +954,7 @@ $("dload").onclick = () => {
     setTimeout(() => { // lets the browser show the message before the heavy work starts
       try {
         useDataset(buildDataset(parseCSV(String(reader.result)), file.name));
-        showDataMsg("Loaded " + file.name + " for this session: " + fmt(BASE.N) + " invoices, " + fmt(BASE.items.length) + " products. Apriori was re-run; the reference sample remains available.", true);
+        showDataMsg("Loaded " + file.name + " for this session: " + fmt(BASE.N) + " transaction baskets, " + fmt(BASE.items.length) + " products. Apriori was re-run; the reference sample remains available.", true);
       } catch (e) {
         showDataMsg(e.message, false); // the previous data stays loaded
       }
@@ -1004,7 +1009,7 @@ $("export-rules").onclick = () => {
   const csv = ["Antecedent,Consequent,Support,Confidence,Lift", ...rows.map((row) => row.map(quote).join(","))].join("\n");
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  link.download = "retailiq-association-rules.csv";
+  link.download = "party-product-association-rules.csv";
   link.click();
   URL.revokeObjectURL(link.href);
 };

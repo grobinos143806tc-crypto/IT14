@@ -90,11 +90,20 @@ function renderSummary() {
   const s = BASE.st;
   const metrics = activeDatasetMetrics();
   const recordType = BASE.recordType || "transactions";
-  const recordLabel = recordType === "reviews" ? "Review baskets" : "Transactions";
+  const recordLabel = recordType === "reviews" ? "Review baskets" : "Transaction baskets";
+  const sourceName = BASE.source ? escapeHTML(BASE.source) : "syp_party_products_item_sets_500";
+  const sourceOwner = BASE.source ? "the uploaded file" : "SYP Party Needs and Balloons";
   const averageBasket = metrics.averageBasket;
   const validRecords = Number.isFinite(s.valid) ? s.valid : s.raw;
 
-  $("dataset-badge").innerHTML = `<b>${BASE.source ? "Temporary CSV" : "Built-in dataset"}</b><span>${BASE.source ? escapeHTML(BASE.source) : "item_sets_500 — SYP Party Needs and Balloons"}</span><small>${fmt(BASE.N)} ${recordType === "reviews" ? "review" : "transaction"} baskets · ${fmt(BASE.items.length)} analysed features</small>`;
+  $("overview-source").textContent = recordType === "reviews"
+    ? "Each review in " + (BASE.source || "syp_party_products_item_sets_500") + " is one distinct-product basket from " + sourceOwner + "."
+    : "Each transaction in " + (BASE.source || "the built-in dataset") + " is converted into one distinct-product basket.";
+  $("nav-baskets").textContent = recordType === "reviews" ? "Review Baskets" : "Transaction Baskets";
+  $("transactions-title").textContent = recordLabel;
+  $("transactions-subtitle").textContent = "Product baskets used for the analysis. Each active " + (recordType === "reviews" ? "review" : "transaction") + " record is one distinct-product basket.";
+
+  $("dataset-badge").innerHTML = `<b>${BASE.source ? "Temporary CSV" : "Built-in dataset"}</b><span>${BASE.source ? sourceName : "syp_party_products_item_sets_500 — SYP Party Needs and Balloons"}</span><small>${fmt(BASE.N)} ${recordType === "reviews" ? "review" : "transaction"} baskets · ${fmt(BASE.items.length)} analysed features</small>`;
 
   const kpis = [
     [recordLabel, fmt(metrics.baskets), `${fmt(metrics.baskets)} ${recordType === "reviews" ? "review" : "transaction"} baskets in the active dataset`],
@@ -111,7 +120,7 @@ function renderSummary() {
   // [label, count]  (negative numbers are removed rows)
     // [label, count, why]  (negative numbers are removed rows)
   const rows = [
-    ["Raw records", s.raw, "Every product line in the file."],
+    ["Raw records", s.raw, recordType === "reviews" ? "Every SYP review record in the file." : "Every product line in the file."],
     ["Missing basket ID or product", -s.missing, "A record with no product name cannot join a basket."],
     ["Cancelled records", -s.cancel, "Returns are not purchases."],
     ["Invalid quantity or price", -s.badqp, "Corrections and write-offs, not sales."],
@@ -129,10 +138,10 @@ function renderSummary() {
 
   // Dataset facts table (the "Dataset" card)
   const info = [
-    ["Source", BASE.source ? "Temporary uploaded file: " + escapeHTML(BASE.source) + ". The built-in item_sets_500 sample remains available from Load or Select Data." : "Built-in dataset: item_sets_500_fixed_apriori-ready.csv from SYP Party Needs and Balloons."],
+    ["Source", BASE.source ? "Temporary uploaded file: " + escapeHTML(BASE.source) + ". The built-in SYP 500-review sample remains available from Load or Select Data." : "Built-in dataset: syp_party_products_item_sets_500_fixed_apriori-ready.csv from SYP Party Needs and Balloons."],
     ["Records", fmt(s.raw) + " raw rows. " + (BASE.recordType === "reviews" ? "One record represents one review basket and its identified products." : "One row represents one product basket.")],
     ["Analysis purpose", "Find frequently co-occurring party products for itemsets, bundles, cross-sells, and recommendations."],
-    ["Used by the model", "Basket/Review ID (the record) and Product (the item)."],
+    ["Used by the model", recordType === "reviews" ? "ReviewNo (the basket) and Items (the products)." : "Basket ID (the record) and Product (the item)."],
     ["Used for cleaning only", "Date, where present."],
     ["Set aside, not used", "Date. Apriori is unsupervised, so there is no outcome label to predict."],
     ["Encoding", "Each basket becomes a yes/no list over the " + BASE.items.length + " most frequent products."],
@@ -190,7 +199,7 @@ function renderDashboard() {
   const filterLabels = { all: "All baskets", small: "Small baskets (1-5 products)", medium: "Medium baskets (6-15 products)", large: "Large baskets (16+ products)" };
   $("dashboard-scope").textContent = BASE.source
     ? `Population: all cleaned ${recordType} baskets in ${BASE.source}; the segment filter uses product count, not time.`
-    : "Population: 500 product baskets in item_sets_500 from SYP Party Needs and Balloons.";
+    : "Population: 500 review baskets in syp_party_products_item_sets_500 from SYP Party Needs and Balloons.";
   $("filter-note").textContent = filtered.length
     ? filterLabels[filter] + ": " + fmt(filtered.length) + " of " + fmt(BASE.N) + " baskets affect all dashboard KPIs, charts, rules and insights."
     : "No baskets match " + filterLabels[filter] + ". KPIs show no mean, charts show an empty state, and no rules or segment findings are reported.";
@@ -234,7 +243,7 @@ function renderTransactions() {
 
   const multi = sizes.filter((n) => n > 1).length;    // baskets with 2+ products
   const single = sizes.filter((n) => n === 1).length; // baskets with exactly 1 product
-  const empty = sizes.filter((n) => n === 0).length; // invoices with none of the analysed products
+  const empty = sizes.filter((n) => n === 0).length; // baskets with none of the analysed products
   const largest = sizes.reduce((m, n) => Math.max(m, n), 0);
   const avg = (sizes.reduce((total, n) => total + n, 0) / sizes.length).toFixed(1);
 
@@ -255,7 +264,7 @@ function renderTransactions() {
   });
 
   $("txn").innerHTML =
-    "<tr><th>Basket<th class='num'>Products<th>Items</tr>" +
+    "<tr><th>" + (BASE.recordType === "reviews" ? "Review basket" : "Basket") + "<th class='num'>Products<th>Items</tr>" +
     sample
       .map(([n, basket]) => {
         const first4 = basket.slice(0, 4).map((i) => titleCase(BASE.items[i])).join(", ");
@@ -267,29 +276,29 @@ function renderTransactions() {
   $("tnote").textContent =
     "Counts include only the " + BASE.items.length + " most frequent products. " +
         (empty ? fmt(empty) + " baskets (" + pct(empty / BASE.N) + ") contain none of them, so the first two percentages do not add up to 100%, and those baskets count as 0 in the average. " : "") +
-    "Basket numbers show the position in the cleaned data, not the source transaction number.";
+    "Review basket numbers show the position in the cleaned data, matching ReviewNo in the built-in SYP sample.";
 }
 
 // ---------- 6. Products page ----------
 function renderProducts() {
   const query = $("psearch").value.trim().toLowerCase();
 
-  // one object per product: its name, rank and number of invoices
+  // one object per product: its name, rank and number of review baskets
   const rows = BASE.items
-    .map((name, i) => ({ name, rank: i + 1, invoices: BASE.counts[i] }))
+    .map((name, i) => ({ name, rank: i + 1, baskets: BASE.counts[i] }))
     .filter((p) => p.name.toLowerCase().includes(query)) // keep matches only
     .slice(0, 50);                                        // show at most 50 rows
 
   $("ptable").innerHTML =
-    "<tr><th>#<th>Product<th class='num'>Invoices<th class='num'>Support</tr>" +
+    "<tr><th>#<th>Product<th class='num'>Review baskets<th class='num'>Support</tr>" +
     (rows.length
       ? rows
           .map(
             (p) => `<tr>
               <td>${p.rank}</td>
               <td>${titleCase(p.name)}</td>
-              <td class="num">${fmt(p.invoices)}</td>
-              <td class="num">${pct(p.invoices / BASE.N, 2)}</td>
+              <td class="num">${fmt(p.baskets)}</td>
+              <td class="num">${pct(p.baskets / BASE.N, 2)}</td>
             </tr>`
           )
           .join("")
@@ -327,7 +336,7 @@ function showRec() {
     .slice(0, 10);
 
   $("rout").innerHTML =
-    "<tr><th>Customers also buy<th class='num'>Confidence<th class='num'>Lift<th class='num'>Support</tr>" +
+    "<tr><th>Also appears in review baskets<th class='num'>Confidence<th class='num'>Lift<th class='num'>Support</tr>" +
     (rules.length ? rules
       .map(
         (r) => `<tr>
@@ -353,7 +362,7 @@ function renderReport() {
 
   $("rep").innerHTML = `
     <h2>RetailIQ Party Product Itemset Report</h2>
-       <p class="sub">${BASE.source ? "Uploaded file: " + escapeHTML(BASE.source) : "item_sets_500 — SYP Party Needs and Balloons"}. Generated ${new Date().toLocaleDateString("en-US", { dateStyle: "long" })}.</p>
+       <p class="sub">${BASE.source ? "Uploaded file: " + escapeHTML(BASE.source) : "syp_party_products_item_sets_500 — SYP Party Needs and Balloons"}. Generated ${new Date().toLocaleDateString("en-US", { dateStyle: "long" })}.</p>
 
     <h3>1. Data preparation</h3>
     <ul class="act">
@@ -381,7 +390,7 @@ function renderReport() {
     <h3>4. Recommended actions</h3>
     <ul class="act">
       ${top[0] ? li("Bundle " + names(top[0].A) + " with " + names(top[0].C) + ".") : ""}
-      ${top[1] ? li("Promote " + names(top[1].C) + " to customers buying " + names(top[1].A) + ".") : ""}
+      ${top[1] ? li("Recommend " + names(top[1].C) + " alongside " + names(top[1].A) + ".") : ""}
       ${top[2] ? li("Show " + names(top[2].C) + " on the page of " + names(top[2].A) + ".") : ""}
     </ul>
 
@@ -467,6 +476,7 @@ $("stheme").onchange = () => {
   settings = { ...settings, theme: $("stheme").value };
   applyTheme(settings.theme);
   saveSettings();
+  runApriori(); // redraw Chart.js canvases using the active theme
 };
 
 $("print").onclick = () => window.print();
@@ -637,7 +647,7 @@ function renderRuleDetail() {
     $("rule-detail").innerHTML = "<h2>Selected Rule Insight</h2><p class='sub'>No single-product rules match the current settings.</p>";
     return;
   }
-  $("rule-detail").innerHTML = `<h2>Selected Rule Insight</h2><div class="rule-flow"><small>If customer buys</small><b>${names(r.A)}</b><em>→ Also likely to buy</em><b>${names(r.C)}</b></div><div class="rule-metrics"><span>Support<b>${pct(r.support, 2)}</b></span><span>Confidence<b>${pct(r.conf, 0)}</b></span><span>Lift<b>${r.lift.toFixed(2)}x</b></span></div><h3>Pattern interpretation</h3><p>${pct(r.conf, 0)} of baskets containing ${names(r.A)} also include ${names(r.C)}. This is ${r.lift.toFixed(2)} times the rate expected if they were bought independently.</p><h3>Recommended retail action</h3><p>Test a paired bundle, product-page recommendation, or targeted promotion for this combination.</p>`;
+  $("rule-detail").innerHTML = `<h2>Selected Rule Insight</h2><div class="rule-flow"><small>If a review basket includes</small><b>${names(r.A)}</b><em>→ It also often includes</em><b>${names(r.C)}</b></div><div class="rule-metrics"><span>Support<b>${pct(r.support, 2)}</b></span><span>Confidence<b>${pct(r.conf, 0)}</b></span><span>Lift<b>${r.lift.toFixed(2)}x</b></span></div><h3>Pattern interpretation</h3><p>${pct(r.conf, 0)} of review baskets containing ${names(r.A)} also include ${names(r.C)}. This is ${r.lift.toFixed(2)} times the rate expected if they appeared independently.</p><h3>Recommended retail action</h3><p>Test a paired bundle, product-page recommendation, or targeted promotion for this combination.</p>`;
 }
 
 function renderRuleTable() {
@@ -714,12 +724,12 @@ function renderChecks() {
 
   // 1. explain the setting
   $("chk-setting").innerHTML =
-    "<b>Minimum support (now " + cur + "%)</b> is the smallest share of invoices that must contain a product or " +
+    "<b>Minimum support (now " + cur + "%)</b> is the smallest share of review baskets that must contain a product or " +
     "product combination for it to be considered. At " + cur + "% a combination must appear in at least " +
-    fmt(Math.ceil(BASE.N * cur / 100 - 1e-9)) + " of " + fmt(BASE.N) + " invoices. " +
+    fmt(Math.ceil(BASE.N * cur / 100 - 1e-9)) + " of " + fmt(BASE.N) + " review baskets. " +
     "A low value finds more rules but includes rare pairs that may be coincidence; a high value keeps only " +
     "popular combinations and can miss useful niche ones. " +
-    (BASE.source ? "" : "The default of 2% was chosen because it leaves a manageable list of rules, each backed by hundreds of invoices, while 5% leaves none.");
+    (BASE.source ? "" : "For this 500-review sample, the default of 2% requires at least 10 review baskets and keeps the results interpretable.");
 
   $("chk-sweep").innerHTML =
     "<tr><th>Min support<th class='num'>Itemsets<th class='num'>Rules<th class='num'>MLxtend<th class='num'>Match</tr>" +
@@ -739,7 +749,7 @@ function renderChecks() {
   const heldPct = ra.rules.length ? held / ra.rules.length : 0;
 
   $("chk-split").textContent =
-    "The invoices were split into a first half and a second half (file order). Apriori was run on each half with " +
+    "The review baskets were split into a first half and a second half (file order). Apriori was run on each half with " +
     "the current settings. A rule that appears in both halves is a pattern, not a quirk of one period. " +
     "First half: " + fmt(ra.rules.length) + " rules. Second half: " + fmt(rb.rules.length) + " rules. " +
     "Found in both: " + fmt(held) + (ra.rules.length ? " (" + pct(heldPct, 0) + " of the first-half rules)." : ".");
@@ -747,7 +757,7 @@ function renderChecks() {
   const top = pickBundles(5);
   const liftIn = (m, r) => (m.has(ruleKey(r)) ? m.get(ruleKey(r)).lift.toFixed(2) : "below threshold");
   $("chk-top").innerHTML =
-    "<tr><th>Top rules<th class='num'>Invoices<th class='num'>Lift, all<th class='num'>Lift, 1st half<th class='num'>Lift, 2nd half</tr>" +
+    "<tr><th>Top rules<th class='num'>Review baskets<th class='num'>Lift, all<th class='num'>Lift, 1st half<th class='num'>Lift, 2nd half</tr>" +
     (top.length
       ? top.map((r) => `<tr><td>${names(r.A)} → ${names(r.C)}</td><td class="num">${fmt(r.n)}</td>
           <td class="num">${r.lift.toFixed(2)}</td><td class="num">${liftIn(mapA, r)}</td><td class="num">${liftIn(mapB, r)}</td></tr>`).join("")
@@ -784,7 +794,7 @@ function renderChecks() {
     (top[0] ? " (for example " + names(top[0].A) + " → " + names(top[0].C) + ")" : "") +
     " are often colour or design variants of one product line that customers already buy as a set, so bundling " +
     "them may add little new revenue. Only the " + BASE.items.length + " most frequent products were analysed, " +
-    "and the data is one retailer's invoices (many buyers are wholesalers), so test any bundle or promotion on real " +
+    "and the data represents 500 SYP party-product review baskets, so test any bundle or promotion against real " +
     "sales before rolling it out.";
 
    lastCheck = { hasRef, allMatch, levels: sw.length, held, total: ra.rules.length, heldPct };
@@ -819,7 +829,7 @@ function drawSweepChart() {
 // ---------- 11. Pages (sidebar navigation) ----------
 const PAGE_TITLES = {
   dashboard: "Overview",
-  transactions: "Transactions",
+  transactions: "Review Baskets",
   products: "Products",
   apriori: "Analysis › Apriori",
   recommendations: "Recommendations",
@@ -837,7 +847,7 @@ function showPage() {
   document.querySelectorAll("aside .nav").forEach((link) => {
     link.classList.toggle("on", link.dataset.page === page);
   });
-  $("crumb").textContent = PAGE_TITLES[page];
+  $("crumb").textContent = page === "transactions" && BASE.recordType === "transactions" ? "Transaction Baskets" : PAGE_TITLES[page];
   if (window.matchMedia("(max-width: 720px)").matches) {
     $("sidebar").classList.remove("open");
     $("menu-toggle").setAttribute("aria-expanded", "false");
@@ -859,6 +869,7 @@ const REQUIRED = ["InvoiceNo", "Description"];
 const REVIEW_REQUIRED = ["ReviewID", "Product"];
 const SCRAPED_REQUIRED = ["BuyerUsername", "Products in the Basket"];
 const ITEMSET_REQUIRED = ["TransactionNo", "Items"];
+const REVIEW_ITEMSET_REQUIRED = ["ReviewNo", "Items"];
 const MIN_INVOICES = 2;
 
 // CSV text -> list of rows (handles quoted cells such as "MUG, RED")
@@ -885,7 +896,7 @@ function parseCSV(text) {
 
 // rows -> a dataset shaped like BASE. Throws an Error whose message tells the user how to fix the file.
 function buildDataset(rows, fileName) {
-  if (rows.length === 0) throw new Error("The file is empty. Choose a CSV file with a header row and transaction rows.");
+  if (rows.length === 0) throw new Error("The file is empty. Choose a CSV file with a header row and review or basket records.");
 
   if (rows[0].length === 1 && /[;\t]/.test(rows[0][0]))
     throw new Error("The columns are not separated by commas. Save the file as \"CSV (comma delimited)\" and upload it again.");
@@ -895,18 +906,19 @@ function buildDataset(rows, fileName) {
   const hasReviewFormat = REVIEW_REQUIRED.every((c) => header.includes(c.toLowerCase()));
   const hasScrapedFormat = SCRAPED_REQUIRED.every((c) => header.includes(c.toLowerCase()));
   const hasItemsetFormat = ITEMSET_REQUIRED.every((c) => header.includes(c.toLowerCase()));
-  if (!hasInvoiceFormat && !hasReviewFormat && !hasScrapedFormat && !hasItemsetFormat) {
-    throw new Error("Could not identify a product-basket layout. Use TransactionNo + Items, ReviewID + Product, InvoiceNo + Description, or BuyerUsername + Products in the Basket. Your file has: " + rows[0].map((h) => h.trim()).join(", "));
+  const hasReviewItemsetFormat = REVIEW_ITEMSET_REQUIRED.every((c) => header.includes(c.toLowerCase()));
+  if (!hasInvoiceFormat && !hasReviewFormat && !hasScrapedFormat && !hasItemsetFormat && !hasReviewItemsetFormat) {
+    throw new Error("Could not identify a product-basket layout. Use TransactionNo + Items, ReviewNo + Items, ReviewID + Product, InvoiceNo + Description, or BuyerUsername + Products in the Basket. Your file has: " + rows[0].map((h) => h.trim()).join(", "));
   }
 
   const iDate = header.indexOf("date");
   const iBuyer = header.indexOf("buyerusername");
-  const iInv = hasReviewFormat ? header.indexOf("reviewid") : hasInvoiceFormat ? header.indexOf("invoiceno") : hasItemsetFormat ? header.indexOf("transactionno") : -1;
-  const iDesc = hasReviewFormat ? header.indexOf("product") : hasInvoiceFormat ? header.indexOf("description") : hasItemsetFormat ? header.indexOf("items") : header.indexOf("products in the basket");
+  const iInv = hasReviewFormat ? header.indexOf("reviewid") : hasInvoiceFormat ? header.indexOf("invoiceno") : hasItemsetFormat ? header.indexOf("transactionno") : hasReviewItemsetFormat ? header.indexOf("reviewno") : -1;
+  const iDesc = hasReviewFormat ? header.indexOf("product") : hasInvoiceFormat ? header.indexOf("description") : (hasItemsetFormat || hasReviewItemsetFormat) ? header.indexOf("items") : header.indexOf("products in the basket");
   const iQty = header.indexOf("quantity"), iPrice = header.indexOf("unitprice");
   const iStock = header.indexOf("stockcode");
   const data = rows.slice(1);
-  if (data.length === 0) throw new Error("The file has a header but no transaction rows. Add your data below the header row.");
+  if (data.length === 0) throw new Error("The file has a header but no review or basket records. Add your data below the header row.");
 
   const st = { raw: data.length, missing: 0, cancel: 0, badqp: 0, nonprod: 0, valid: 0, customers: 0 };
   const invoices = new Map(); // invoice -> set of product names
@@ -920,14 +932,14 @@ function buildDataset(rows, fileName) {
     st.valid++;
     if (!invoices.has(inv)) invoices.set(inv, new Set());
     // Scraped review exports may place multiple products in one quoted cell.
-    const products = (hasScrapedFormat || hasItemsetFormat) ? desc.split(/\s*[;|]\s*/).filter(Boolean) : [desc];
+    const products = (hasScrapedFormat || hasItemsetFormat || hasReviewItemsetFormat) ? desc.split(/\s*[;|]\s*/).filter(Boolean) : [desc];
     products.forEach((product) => invoices.get(inv).add(product));
   });
 
   const N = invoices.size;
   if (N < MIN_INVOICES)
-    throw new Error("Only " + N + " valid invoices were found after cleaning (" + st.valid + " valid rows of " + st.raw +
-      "). At least " + MIN_INVOICES + " are needed. Check that each review has a BuyerUsername and Products in the Basket value.");
+    throw new Error("Only " + N + " valid baskets were found after cleaning (" + st.valid + " valid rows of " + st.raw +
+      "). At least " + MIN_INVOICES + " are needed. Check the review or basket ID and product fields.");
 
   // Keep all products here. The Settings page applies the user's feature limit.
   const freq = new Map();
@@ -1008,7 +1020,7 @@ $("dfile").onchange = () => {
 $("dload").onclick = () => {
   if ($("dsel").value === "builtin") {
     useDataset(ORIGINAL);
-    showDataMsg("Built-in item_sets_500 sample restored: " + fmt(BASE.N) + " product baskets. Your uploaded file was not saved or overwritten.", true);
+    showDataMsg("Built-in SYP 500-review sample restored: " + fmt(BASE.N) + " review baskets. Your uploaded file was not saved or overwritten.", true);
     return;
   }
   const file = $("dfile").files[0];
@@ -1022,7 +1034,7 @@ $("dload").onclick = () => {
     setTimeout(() => { // lets the browser show the message before the heavy work starts
       try {
         useDataset(buildDataset(parseCSV(String(reader.result)), file.name));
-        showDataMsg("Loaded " + file.name + " for this session: " + fmt(BASE.N) + " product baskets, " + fmt(BASE.items.length) + " analysed products. Apriori was re-run; the item_sets_500 sample remains available.", true);
+        showDataMsg("Loaded " + file.name + " for this session: " + fmt(BASE.N) + " " + (BASE.recordType === "reviews" ? "review" : "transaction") + " baskets, " + fmt(BASE.items.length) + " analysed products. Apriori was re-run; the SYP 500-review sample remains available.", true);
       } catch (e) {
         showDataMsg(e.message, false); // the previous data stays loaded
       }

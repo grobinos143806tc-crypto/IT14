@@ -14,7 +14,7 @@
       <a class="nav" href="#dashboard" data-page="dashboard">Overview</a>
       <a class="nav" href="#apriori" data-page="apriori">Apriori Workbench</a>
       <a class="nav" href="#recommendations" data-page="recommendations">Recommender</a>
-      <a class="nav" href="#transactions" data-page="transactions">Transactions</a>
+      <a class="nav" id="nav-baskets" href="#transactions" data-page="transactions">Review Baskets</a>
       <a class="nav" href="#products" data-page="products">Products</a>
       <a class="nav" href="#reports" data-page="reports">Reports</a>
       <a class="nav" href="#settings" data-page="settings">Settings</a>
@@ -37,7 +37,7 @@
             <div>
               <label for="dsel">Data source</label>
               <select class="inp" id="dsel">
-                <option value="builtin">Built-in sample — item_sets_500 (SYP Party Needs and Balloons)</option>
+                <option value="builtin">Built-in sample — syp_party_products_item_sets_500 (SYP Party Needs and Balloons)</option>
                 <option value="upload">Upload a party-product basket CSV</option>
               </select>
             </div>
@@ -50,10 +50,10 @@
           </div>
           <div class="upload-help">
             <b>Supported CSV layouts</b>
-            <span><code>TransactionNo + Items</code> for party-product baskets (items separated with <code>|</code>), <code>InvoiceNo + Description</code>, <code>ReviewID + Product</code>, or <code>BuyerUsername + Products in the Basket</code>.</span>
+            <span><code>TransactionNo + Items</code> or <code>ReviewNo + Items</code> for party-product baskets (items separated with <code>|</code>), <code>InvoiceNo + Description</code>, <code>ReviewID + Product</code>, or <code>BuyerUsername + Products in the Basket</code>.</span>
             <small>Your file is analysed only in this browser session. A selected CSV loads automatically.</small>
           </div>
-          <div class="ctl data-actions"><button id="dload" type="button">Restore item_sets_500 sample</button></div>
+          <div class="ctl data-actions"><button id="dload" type="button">Restore SYP 500-review sample</button></div>
           <p class="sub" id="dmsg" role="alert" style="margin:10px 0 0"></p>
         </div>
                 <div class="card">
@@ -124,7 +124,7 @@
     <div class="section-kicker">Target user, decision &amp; question</div>
     <div class="g3">
       <div><label>Purpose</label>Identify party products that belong together in a basket for bundles, cross-sells, and recommendations.</div>
-      <div><label>Data source &amp; unit</label>Each record in item_sets_500 is one distinct-product basket from SYP Party Needs and Balloons.</div>
+      <div><label>Data source &amp; unit</label><span id="overview-source">Each review in syp_party_products_item_sets_500 is one distinct-product basket from SYP Party Needs and Balloons.</span></div>
       <div><label>Decision question</label>Which products co-occur strongly enough to justify a bundle, promotion, or recommended add-on?</div>
     </div>
   </div>
@@ -154,10 +154,10 @@
     </div>
   </div>
   <div class="row">
-    <div class="card">
-   <h2>Which product pairs are bought together above chance?</h2>
+    <div class="card lift-card">
+   <h2>Which product pairs appear together above chance?</h2>
    <div class="cv"><canvas id="chlift"></canvas><p class="chart-empty" id="chlift-empty" aria-live="polite" hidden></p></div>
-   <p class="sub chart-caption">Apriori output: top pair lift; 1.0 means independent occurrence. Compare confidence and support in the table below.</p>
+   <p class="sub chart-caption">Apriori output: top pair lift across review baskets; 1.0 means independent occurrence. Compare confidence and support in the table below.</p>
     </div>
   </div>
   <div class="card">
@@ -171,11 +171,11 @@
   </div>
 </section>
       <section class="page" id="page-transactions" hidden>
-  <h1>Transactions</h1>
-  <p class="sub">Product baskets used for the analysis. Each item_sets_500 record is one basket.</p>
+  <h1 id="transactions-title">Review Baskets</h1>
+  <p class="sub" id="transactions-subtitle">Product baskets used for the analysis. Each SYP review record is one distinct-product basket.</p>
   <div class="kpis" id="tkpis"></div>
   <div class="card">
-    <h2>Sample Baskets</h2>
+    <h2>Sample Review Baskets</h2>
     <table id="txn"></table>
     <p class="sub" id="tnote" style="font-size:12px; margin:10px 0 0"></p>
   </div>
@@ -190,7 +190,7 @@
 </section>
     <section class="page" id="page-recommendations" hidden>
   <h1>Recommendations</h1>
-  <p class="sub">Pick a product to see what customers also buy.</p>
+  <p class="sub">Pick a product to see which other products appear in the same review baskets.</p>
   <div class="card">
     <label for="rsel">Product</label>
     <select class="inp" id="rsel"></select>

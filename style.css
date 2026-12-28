@@ -127,7 +127,7 @@ tr.hl td { background: #e4f5ec; }
   .kpis { grid-template-columns: 1fr 1fr; }
   .row { grid-template-columns: 1fr; }
   .card { padding: 16px; border-radius: 13px; }
-  .cv { height: 240px; min-width: 360px; }
+  .cv { height: 240px; min-width: 0; }
   table { min-width: 460px; }
   .page-heading, .filter-card, .filter-heading { align-items: stretch; flex-direction: column; }
   .page-heading { margin: 8px 0 20px; }
@@ -137,6 +137,16 @@ tr.hl td { background: #e4f5ec; }
   .model-strip > div + div, .method-notes > div + div { border-left: 0; border-top: 1px solid var(--line); padding: 14px 0 0; }
   .workbench-card-heading { flex-direction: column; }
   .rule-explorer .inp { width: 100%; }
+}
+@media (max-width: 420px) {
+  main { padding-left: 10px; padding-right: 10px; }
+  .top { margin-left: -10px; margin-right: -10px; padding-left: 10px; padding-right: 10px; }
+  .top-action { padding: 0 10px; font-size: 12px; }
+  .kpis { grid-template-columns: 1fr; }
+  .kpi { min-height: 112px; padding: 18px; }
+  .kpi b { font-size: 26px; }
+  .card { padding: 14px; }
+  .rule-metrics { grid-template-columns: 1fr; }
 }
 @media (max-width: 1000px) {
   .row { grid-template-columns: 1fr; }
@@ -194,6 +204,9 @@ button.alt { background: none; color: var(--ink); border: 1px solid var(--line);
 :root[data-theme="dark"] .inp, :root[data-theme="dark"] button.alt { background: #202432; color: var(--ink); }
 :root[data-theme="dark"] tbody tr:hover td { background: #202432; }
 :root[data-theme="dark"] .cv { background: var(--card); }
+:root[data-theme="dark"] .quiet-action { background: #202432; color: #ffd765; border-color: var(--line); }
+:root[data-theme="dark"] .rule-flow { background: #202432; }
+:root[data-theme="dark"] .insight { background: #202432; }
 
 /* printing the Reports page */
 @media print {

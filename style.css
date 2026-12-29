@@ -67,6 +67,15 @@ tr.hl td { background: #e4f5ec; }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .row > .card { min-width: 0; }
 .cv { position: relative; height: 280px; }
+.lift-card { padding-left: 20px; padding-right: 20px; }
+.lift-card .cv { height: 360px; }
+.lift-insight-card { display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
+.lift-insight-card h2 { margin-bottom: 18px; }
+.lift-insight-card p { color: #50637f; margin: 0 0 16px; }
+.lift-insight-card .lift-callout { border-left: 4px solid var(--blue); padding: 14px 16px; border-radius: 8px; background: #f4f7ff; margin-bottom: 16px; }
+.lift-insight-card .lift-callout b { display: block; font-size: 16px; margin-bottom: 5px; }
+.lift-insight-card .lift-callout span { color: #37567e; }
+.lift-insight-card .lift-definition { font-size: 12px; line-height: 1.55; }
 .chart-empty { min-height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; padding: 20px; color: var(--mut); text-align: center; }
 .chart-empty[hidden] { display: none; }
 .chart-caption { margin: 8px 0 0; font-size: 12px; }
@@ -128,6 +137,7 @@ tr.hl td { background: #e4f5ec; }
   .row { grid-template-columns: 1fr; }
   .card { padding: 16px; border-radius: 13px; }
   .cv { height: 240px; min-width: 0; }
+  .lift-card .cv { height: 310px; }
   table { min-width: 460px; }
   .page-heading, .filter-card, .filter-heading { align-items: stretch; flex-direction: column; }
   .page-heading { margin: 8px 0 20px; }
@@ -207,6 +217,8 @@ button.alt { background: none; color: var(--ink); border: 1px solid var(--line);
 :root[data-theme="dark"] .quiet-action { background: #202432; color: #ffd765; border-color: var(--line); }
 :root[data-theme="dark"] .rule-flow { background: #202432; }
 :root[data-theme="dark"] .insight { background: #202432; }
+:root[data-theme="dark"] .lift-insight-card .lift-callout { background: #202b41; }
+:root[data-theme="dark"] .lift-insight-card p, :root[data-theme="dark"] .lift-insight-card .lift-callout span { color: #b8c6df; }
 
 /* printing the Reports page */
 @media print {

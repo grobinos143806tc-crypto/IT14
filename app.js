@@ -17,7 +17,7 @@ const titleCase = (s) =>
 const names = (list) => list.map((i) => titleCase(BASE.items[i])).join(" + ");
 
 // ---------- 2. Settings and the Apriori run ----------
-const DEFAULTS = { support: 2, confidence: 50, lift: 1.2, featureLimit: 200, theme: "light" }; // support and confidence in %
+const DEFAULTS = { support: 3, confidence: 30, lift: 1.2, featureLimit: 200, theme: "light" }; // support and confidence in %
 let settings = { ...DEFAULTS };
 let result = null;
 let fullDataset = null;
@@ -210,6 +210,18 @@ function renderDashboard() {
     (top.length
       ? top.map((r) => `<tr><td>${names(r.A)} → ${names(r.C)}</td><td class="num">${fmt(r.n)}</td><td class="num">${pct(r.support, 1)}</td><td class="num">${pct(r.conf, 0)}</td><td class="num">${r.lift.toFixed(2)}</td></tr>`).join("")
       : `<tr><td colspan='5'>${filtered.length ? "No single-product rules match this segment and the current settings." : "No selected baskets; rule measures are unavailable."}</td></tr>`);
+
+  const liftInsight = $("lift-insight");
+  if (top.length) {
+    const leadPair = top[0];
+    liftInsight.innerHTML = `<h2>How to read this result</h2>
+      <div class="lift-callout"><b>${names(leadPair.A)} → ${names(leadPair.C)}</b>
+      <span>Highest lift: ${leadPair.lift.toFixed(2)}× across the selected review baskets.</span></div>
+      <p>This pair appears together ${leadPair.lift.toFixed(2)} times as often as expected if the two products appeared independently. It occurs in ${fmt(leadPair.n)} of ${fmt(filtered.length)} selected baskets (${pct(leadPair.support, 1)} support).</p>
+      <p class="lift-definition"><b>Interpret with care:</b> lift ranks unusual co-occurrence; it does not prove that showing one product causes the other to be selected. Use the pair as a bundle or add-on test candidate, then compare results with a control.</p>`;
+  } else {
+    liftInsight.innerHTML = `<h2>How to read this result</h2><p>No pair meets the current support, confidence, and lift settings for this segment.</p><p class="lift-definition">Lower a threshold or select a broader basket segment to explore more co-occurrence patterns. Any resulting rule should still be tested before using it for a bundle or recommendation.</p>`;
+  }
 
   if (!filtered.length) {
     $("insights").innerHTML =
@@ -595,14 +607,19 @@ function drawLiftChart(top, hasRecords = BASE.N > 0) {
   liftChart = new Chart(canvas, {
     type: "bar",
     data: {
-      labels: top.map((r) => names(r.A) + " → " + names(r.C)),
+      // Two lines preserve the complete product names on narrower overview layouts.
+      labels: top.map((r) => [names(r.A), "→ " + names(r.C)]),
       datasets: [{ label: "Lift", data: top.map((r) => r.lift), backgroundColor: "#3f71dc", borderRadius: 4 }]
     },
     options: {
       indexAxis: "y",
       maintainAspectRatio: false,
       plugins: { legend: { display: false } },
-      scales: { x: { beginAtZero: true, title: { display: true, text: "Lift (1.0 = independent)" } } }
+      layout: { padding: { left: 6, right: 14 } },
+      scales: {
+        x: { beginAtZero: true, title: { display: true, text: "Lift (1.0 = independent)" } },
+        y: { ticks: { padding: 10, font: { size: 11 } } }
+      }
     }
   });
 }

@@ -408,11 +408,7 @@ function renderReport() {
 
         <h3>5. How the result was checked</h3>
     <ul class="act">
-      ${li(lastCheck.hasRef
-        ? (lastCheck.allMatch
-            ? "The app's itemset and rule counts match MLxtend (Python) at all " + lastCheck.levels + " support levels tested."
-            : "The app does not match MLxtend at some support levels. Do not rely on this result until the difference is explained.")
-        : "No MLxtend reference counts exist for this dataset. Compare in Google Colab before relying on it.")}
+      ${li("The sensitivity table compares saved MLxtend reference counts at 50% confidence and lift 1.2; a ‘Yes’ means the itemset and rule counts agree at that support level. The split-half percentage is a separate stability check at the final model settings.")}
       ${li(lastCheck.total
         ? fmt(lastCheck.held) + " of " + fmt(lastCheck.total) + " first-half rules (" + pct(lastCheck.heldPct, 0) + ") also appear in the second half."
         : "There were no first-half rules to compare.")}
@@ -746,7 +742,7 @@ function renderChecks() {
     fmt(Math.ceil(BASE.N * cur / 100 - 1e-9)) + " of " + fmt(BASE.N) + " review baskets. " +
     "A low value finds more rules but includes rare pairs that may be coincidence; a high value keeps only " +
     "popular combinations and can miss useful niche ones. " +
-    (BASE.source ? "" : "For this 500-review sample, the default of 2% requires at least 10 review baskets and keeps the results interpretable.");
+    (BASE.source ? "" : "The sensitivity table below uses a separate fixed 50% confidence setting; at 3% support, that reference run requires at least 15 of the 500 review baskets.");
 
   $("chk-sweep").innerHTML =
     "<tr><th>Min support<th class='num'>Itemsets<th class='num'>Rules<th class='num'>MLxtend<th class='num'>Match</tr>" +
@@ -766,8 +762,7 @@ function renderChecks() {
   const heldPct = ra.rules.length ? held / ra.rules.length : 0;
 
   $("chk-split").textContent =
-    "The review baskets were split into a first half and a second half (file order). Apriori was run on each half with " +
-    "the current settings. A rule that appears in both halves is a pattern, not a quirk of one period. " +
+    "This is a separate split-half stability check, not the MLxtend sensitivity table above. The review baskets were split into a first half and a second half (file order), and Apriori was run on each half with the current model settings (" + settings.support + "% support, " + settings.confidence + "% confidence, lift " + settings.lift + "). A rule that appears in both halves is a pattern, not a quirk of one period. " +
     "First half: " + fmt(ra.rules.length) + " rules. Second half: " + fmt(rb.rules.length) + " rules. " +
     "Found in both: " + fmt(held) + (ra.rules.length ? " (" + pct(heldPct, 0) + " of the first-half rules)." : ".");
 
@@ -781,8 +776,6 @@ function renderChecks() {
       : "<tr><td colspan='5'>No rules for these settings, so there is nothing to check. Lower the minimum support, confidence or lift.</td></tr>");
 
   // 3. interpretation that responds to the numbers
-  const hasRef = sw.every((x) => x.v);
-  const allMatch = hasRef && sw.every((x) => x.match);
   const lo = sw[0], hi = sw[sw.length - 1];
   const topHeld = top.filter((r) => mapA.has(ruleKey(r)) && mapB.has(ruleKey(r))).length;
   let stab;
@@ -792,11 +785,7 @@ function renderChecks() {
   else stab = "Only " + pct(heldPct, 0) + " of rules repeat in both halves, so many are unstable. Treat them as ideas to test, not facts.";
 
   $("chk-read").innerHTML = [
-    !hasRef
-      ? "No MLxtend reference counts exist for this uploaded file. Run the same settings in Google Colab (MLxtend) and compare before relying on these results."
-      : allMatch
-      ? "The app's itemset and rule counts equal the MLxtend (Python) counts at all " + sw.length + " support levels, so the results come from a correct Apriori run, not a coding error."
-      : "The app disagrees with MLxtend at some support levels (see the table). Do not rely on these results until the difference is explained.",
+    "The table is a sensitivity check at 50% confidence and lift 1.2; its MLxtend column compares saved reference counts at those settings. The split-half result below uses the final model settings and measures rule overlap across halves, so the two checks answer different questions.",
     "Rules fall from " + fmt(lo.rules) + " at " + lo.s * 100 + "% support to " + fmt(hi.rules) + " at " + hi.s * 100 +
       "%. The result depends heavily on this one setting, so report the support used with every rule.",
     stab,
@@ -814,10 +803,10 @@ function renderChecks() {
     "and the data represents 500 SYP party-product review baskets, so test any bundle or promotion against real " +
     "sales before rolling it out.";
 
-   lastCheck = { hasRef, allMatch, levels: sw.length, held, total: ra.rules.length, heldPct };
+   lastCheck = { held, total: ra.rules.length, heldPct };
   $("dcheck").textContent =
     "How it was checked: " +
-    (hasRef ? "MLxtend match at " + sw.filter((x) => x.match).length + " of " + sw.length + " support levels. " : "no MLxtend reference for this data. ") +
+    "Sensitivity table: fixed 50% confidence / 1.2 lift reference-count comparison. Split-half: separate stability check at current model settings. " +
     (ra.rules.length ? pct(heldPct, 0) + " of first-half rules repeat in the second half." : "no rules to compare across halves.");
 
   drawSweepChart();

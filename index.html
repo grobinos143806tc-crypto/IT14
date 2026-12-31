@@ -101,7 +101,7 @@
             <div><div class="cv"><canvas id="chk-chart"></canvas></div></div>
             <div><table id="chk-sweep"></table></div>
           </div>
-          <p class="sub" style="font-size:12px; margin:8px 0 0">Reference runs use confidence 50% and lift 1.2, the same settings used in the Python (MLxtend) validation.</p>
+          <p class="sub" style="font-size:12px; margin:8px 0 0">Sensitivity check only: these itemset and rule counts use confidence 50% and lift 1.2 to compare with the recorded Python (MLxtend) reference runs. The final model uses the selected settings above (default: 3% support, 30% confidence, lift 1.2), so its 16 rules are not the 9 rules shown at 3% in this table.</p>
 
           <h3 class="chk">2. Check: do the rules hold on data they were not found in?</h3>
           <p id="chk-split"></p>

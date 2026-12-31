@@ -745,8 +745,8 @@ function renderChecks() {
     (BASE.source ? "" : "The sensitivity table below uses a separate fixed 50% confidence setting; at 3% support, that reference run requires at least 15 of the 500 review baskets.");
 
   $("chk-sweep").innerHTML =
-    "<tr><th>Min support<th class='num'>Itemsets<th class='num'>Rules<th class='num'>MLxtend<th class='num'>Match</tr>" +
-    sw.map((x) => `<tr${x.s * 100 === cur ? ' class="hl"' : ""}>
+    "<tr><th>Min support<th class='num'>Itemsets<th class='num'>Rules (50% conf.)<th class='num'>MLxtend ref.<th class='num'>Match</tr>" +
+    sw.map((x) => `<tr>
       <td>${x.s * 100}%</td><td class="num">${fmt(x.itemsets)}</td><td class="num">${fmt(x.rules)}</td>
       <td class="num">${x.v ? fmt(x.v.itemsets) + " / " + fmt(x.v.rules) : "n/a"}</td>
       <td class="num ${x.match === null ? "" : x.match ? "ok" : "bad"}">${x.match === null ? "n/a" : x.match ? "Yes" : "No"}</td></tr>`).join("");

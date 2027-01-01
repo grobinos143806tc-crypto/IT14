@@ -93,11 +93,13 @@ tr.hl td { background: #e4f5ec; }
 .filter-card { display: flex; gap: 24px; align-items: end; justify-content: space-between; }
 .filter-heading { display: flex; gap: 16px; align-items: center; }
 .filter-count { color: #405270; font: 700 14px ui-monospace, Consolas, monospace; white-space: nowrap; }
-.model-strip { display: grid; grid-template-columns: 1.3fr .7fr 1.2fr; gap: 20px; padding: 18px 28px; }
+.model-strip { display: grid; grid-template-columns: 1.2fr 1fr 1.3fr .8fr; gap: 20px; padding: 18px 28px; }
 .model-strip > div + div { border-left: 1px solid var(--line); padding-left: 20px; }
 .model-strip b, .model-strip span { display: block; }
 .model-strip b { font-size: 14px; }
 .model-strip span { color: #567094; margin-top: 5px; font-family: ui-monospace, Consolas, monospace; }
+.pattern-check h2 { margin: 0 0 8px; font-size: 18px; }
+.pattern-check p { margin: 6px 0; color: #425675; }
 .workbench-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
 .preset-controls, .explorer-controls { display: flex; gap: 8px; flex-wrap: wrap; }
 .preset { padding: 8px 12px; font-size: 12px; }
@@ -228,9 +230,5 @@ button.alt { background: none; color: var(--ink); border: 1px solid var(--line);
 }
 
 
-/* Check the Patterns card */
-h3.chk { font-size: 14px; margin: 20px 0 8px; }
-h3.chk:first-of-type { margin-top: 0; }
-#check p { margin: 0 0 10px; }
 .ok { color: var(--grn); font-weight: 600; }
 .bad { color: var(--red); font-weight: 600; }

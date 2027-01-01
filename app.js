@@ -65,7 +65,7 @@ function runApriori() {
   renderRecs();
   renderRunSummary();
   renderWorkbench();
-  renderChecks();  // before the report: the report reads its results
+  renderPatternCheck();
   renderReport();
 }
 
@@ -141,9 +141,9 @@ function renderSummary() {
     ["Source", BASE.source ? "Temporary uploaded file: " + escapeHTML(BASE.source) + ". The built-in SYP 500-review sample remains available from Load or Select Data." : "Built-in dataset: syp_party_products_item_sets_500_fixed_apriori-ready.csv from SYP Party Needs and Balloons."],
     ["Records", fmt(s.raw) + " raw rows. " + (BASE.recordType === "reviews" ? "One record represents one review basket and its identified products." : "One row represents one product basket.")],
     ["Analysis purpose", "Find frequently co-occurring party products for itemsets, bundles, cross-sells, and recommendations."],
-    ["Used by the model", recordType === "reviews" ? "ReviewNo (the basket) and Items (the products)." : "Basket ID (the record) and Product (the item)."],
-    ["Used for cleaning only", "Date, where present."],
-    ["Set aside, not used", "Date. Apriori is unsupervised, so there is no outcome label to predict."],
+    ["Basket and product fields", recordType === "reviews" ? "ReviewNo identifies a basket; Items supplies its products." : "The transaction or basket ID identifies a basket; the product field supplies its products."],
+    ["Class or outcome label", "None. Apriori uses basket membership and does not fit or evaluate against a target label."],
+    ["Date", "Not included as a model feature."],
     ["Encoding", "Each basket becomes a yes/no list over the " + BASE.items.length + " most frequent products."],
     ["Scaling", "None. Apriori checks whether a product is present, not how many were bought."],
   ];
@@ -406,16 +406,13 @@ function renderReport() {
       ${top[2] ? li("Show " + names(top[2].C) + " on the page of " + names(top[2].A) + ".") : ""}
     </ul>
 
-        <h3>5. How the result was checked</h3>
-    <ul class="act">
-      ${li("The sensitivity table compares saved MLxtend reference counts at 50% confidence and lift 1.2; a ‘Yes’ means the itemset and rule counts agree at that support level. The split-half percentage is a separate stability check at the final model settings.")}
-      ${li(lastCheck.total
-        ? fmt(lastCheck.held) + " of " + fmt(lastCheck.total) + " first-half rules (" + pct(lastCheck.heldPct, 0) + ") also appear in the second half."
-        : "There were no first-half rules to compare.")}
-      ${li("Limitation: the strongest rules are often colour or design variants of one product line, so bundling them may add little new revenue.")}
-    </ul>
+    <h3>5. Pattern check</h3>
+    <p>${patternCheck ? patternCheck.summary : "Run the model to calculate the split-half stability check."}</p>
 
-    <h3>6. Note</h3>
+    <h3>6. Business limitation</h3>
+    <p>The strongest rules are often colour or design variants of one product line, so bundling them may add little new revenue.</p>
+
+    <h3>7. Note</h3>
     <p>These rules show purchasing patterns, not direct causes of customer behavior. Test each action against actual sales results.</p>`;
 }
 
@@ -605,12 +602,15 @@ function drawLiftChart(top, hasRecords = BASE.N > 0) {
     data: {
       // Two lines preserve the complete product names on narrower overview layouts.
       labels: top.map((r) => [names(r.A), "→ " + names(r.C)]),
-      datasets: [{ label: "Lift", data: top.map((r) => r.lift), backgroundColor: "#3f71dc", borderRadius: 4 }]
+      datasets: [
+        { type: "bar", label: "Observed lift", data: top.map((r) => r.lift), backgroundColor: "#3f71dc", borderRadius: 4 },
+        { type: "line", label: "Independence baseline (1.0)", data: top.map(() => 1), borderColor: "#d17d00", borderWidth: 2, pointRadius: 0, pointHitRadius: 0 }
+      ]
     },
     options: {
       indexAxis: "y",
       maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
+      plugins: { legend: { display: true, position: "bottom" } },
       layout: { padding: { left: 6, right: 14 } },
       scales: {
         x: { beginAtZero: true, title: { display: true, text: "Lift (1.0 = independent)" } },
@@ -648,10 +648,49 @@ function renderWorkbench() {
   const recordUnit = BASE.recordType === "reviews" ? "review" : "transaction";
   $("wb-meta").textContent = fmt(metrics.baskets) + " " + recordUnit + " baskets · " + fmt(result.sets.length) +
     " frequent itemsets · " + fmt(result.rules.length) + " rules generated in " + lastRun.ms.toFixed(0) + " ms";
-  $("wb-model").innerHTML = `<div><b>Model: Apriori association mining</b><span>${fmt(metrics.baskets)} ${recordUnit} baskets × ${fmt(metrics.features)} binary product features</span></div><div><b>Run completed</b><span>${lastRun.when.toLocaleTimeString()}</span></div><div><b>Fitted settings</b><span>Support ${settings.support}% · Confidence ${settings.confidence}% · Lift ${settings.lift}</span></div>`;
+  $("wb-model").innerHTML = `<div><b>Model: Apriori association mining</b><span>${fmt(metrics.baskets)} ${recordUnit} baskets × ${fmt(metrics.features)} binary product features</span></div><div><b>Fitted settings</b><span>Support ${settings.support}% · Confidence ${settings.confidence}% · Lift ${settings.lift}</span></div><div><b>Final result</b><span>${fmt(result.sets.length)} frequent itemsets · ${fmt(result.rules.length)} association rules</span></div><div><b>Run completed</b><span>${lastRun.when.toLocaleTimeString()}</span></div>`;
   renderRuleDetail();
   renderRuleTable();
   drawRuleMatrix(rules);
+}
+
+let patternCheck = null;
+function renderPatternCheck() {
+  const minCount = Math.ceil(BASE.N * settings.support / 100 - 1e-9);
+  let summary;
+  let interpretation;
+  if (BASE.N < 2) {
+    summary = "At least two baskets are needed to compare two halves. Add more baskets to assess whether rules recur.";
+    interpretation = "There is not enough data to assess stability.";
+  } else {
+    const half = Math.floor(BASE.N / 2);
+    const first = apriori(BASE.baskets.slice(0, half), half, BASE.items.length,
+      settings.support / 100, settings.confidence / 100, settings.lift);
+    const secondSize = BASE.N - half;
+    const second = apriori(BASE.baskets.slice(half), secondSize, BASE.items.length,
+      settings.support / 100, settings.confidence / 100, settings.lift);
+    const secondRules = new Set(second.rules.map((r) => r.A.join(",") + ">" + r.C.join(",")));
+    const repeated = first.rules.filter((r) => secondRules.has(r.A.join(",") + ">" + r.C.join(","))).length;
+    const overlap = first.rules.length ? repeated / first.rules.length : 0;
+    const evidence = first.rules.length
+      ? `${fmt(repeated)} of ${fmt(first.rules.length)} first-half rules (${pct(overlap, 0)}) also appear in the second half. The halves produced ${fmt(first.rules.length)} and ${fmt(second.rules.length)} rules.`
+      : `No first-half rules met the current thresholds, so overlap could not be assessed. The second half produced ${fmt(second.rules.length)} rules.`;
+    interpretation = !first.rules.length
+      ? "Stability is inconclusive because the first half produced no rules at these thresholds."
+      : overlap >= 0.7
+        ? "Most first-half rules recur in the second half, which supports stability on this split."
+        : overlap >= 0.4
+          ? "Some rules recur, but the set is sensitive to which baskets are included; prioritize repeated rules for pilots."
+          : "Few rules recur, so treat the full-data patterns as exploratory ideas and test them before changing placement or promotions.";
+    summary = `Split-half check: Apriori was fitted independently on the first and second halves of the ${fmt(BASE.N)} baskets, using the same settings. ${evidence} This is a stability check; basket file order and sample size can affect the result.`;
+  }
+
+  patternCheck = { summary };
+  $("pattern-check").innerHTML = `<h2>How the patterns were checked</h2>
+    <p><b>Minimum support:</b> ${settings.support}% means an item or itemset must appear in at least ${fmt(minCount)} of ${fmt(BASE.N)} baskets in the full dataset to be considered frequent.</p>
+    <p><b>Split-half stability:</b> ${summary}</p>
+    <p><b>What the evidence suggests:</b> ${interpretation}</p>
+    <p><b>Business limitation:</b> association shows co-occurrence, not causation or extra sales. Pilot a bundle or recommendation against a control before a wider rollout.</p>`;
 }
 
 function renderRuleDetail() {
@@ -711,127 +750,6 @@ $("train").onclick = () => {
   }, 20);
 };
 
-// ---------- Check the Patterns card ----------
-const SWEEP_LEVELS = [0.01, 0.015, 0.02, 0.03, 0.05]; // support levels validated in MLxtend
-let sweep = null;      // app results at those levels (fixed confidence 50%, lift 1.2)
-let sweepChart = null;
-let lastCheck = null;  // summary of the latest checks, used by the Reports page and Dashboard
-const ruleKey = (r) => r.A.join() + ">" + r.C.join();
-
-// Re-run the app's own Apriori at each reference support level (done once, then cached)
-function getSweep() {
-  if (!sweep) {
-    sweep = SWEEP_LEVELS.map((s) => {
-      const r = apriori(BASE.baskets, BASE.N, BASE.items.length, s, 0.5, 1.2);
-      const v = BASE.val[String(s)];
-      return { s, itemsets: r.sets.length, rules: r.rules.length, v,
-               match: v ? v.itemsets === r.sets.length && v.rules === r.rules.length : null };
-    });
-  }
-  return sweep;
-}
-
-function renderChecks() {
-  const sw = getSweep();
-  const cur = settings.support;
-
-  // 1. explain the setting
-  $("chk-setting").innerHTML =
-    "<b>Minimum support (now " + cur + "%)</b> is the smallest share of review baskets that must contain a product or " +
-    "product combination for it to be considered. At " + cur + "% a combination must appear in at least " +
-    fmt(Math.ceil(BASE.N * cur / 100 - 1e-9)) + " of " + fmt(BASE.N) + " review baskets. " +
-    "A low value finds more rules but includes rare pairs that may be coincidence; a high value keeps only " +
-    "popular combinations and can miss useful niche ones. " +
-    (BASE.source ? "" : "The sensitivity table below uses a separate fixed 50% confidence setting; at 3% support, that reference run requires at least 15 of the 500 review baskets.");
-
-  $("chk-sweep").innerHTML =
-    "<tr><th>Min support<th class='num'>Itemsets<th class='num'>Rules (50% conf.)<th class='num'>MLxtend ref.<th class='num'>Match</tr>" +
-    sw.map((x) => `<tr>
-      <td>${x.s * 100}%</td><td class="num">${fmt(x.itemsets)}</td><td class="num">${fmt(x.rules)}</td>
-      <td class="num">${x.v ? fmt(x.v.itemsets) + " / " + fmt(x.v.rules) : "n/a"}</td>
-      <td class="num ${x.match === null ? "" : x.match ? "ok" : "bad"}">${x.match === null ? "n/a" : x.match ? "Yes" : "No"}</td></tr>`).join("");
-
-  // 2. split-half stability at the CURRENT settings
-  const half = Math.floor(BASE.N / 2);
-  const parts = [BASE.baskets.slice(0, half), BASE.baskets.slice(half)];
-  const [ra, rb] = parts.map((p) =>
-    apriori(p, p.length, BASE.items.length, settings.support / 100, settings.confidence / 100, settings.lift));
-  const mapB = new Map(rb.rules.map((r) => [ruleKey(r), r]));
-  const mapA = new Map(ra.rules.map((r) => [ruleKey(r), r]));
-  const held = ra.rules.filter((r) => mapB.has(ruleKey(r))).length;
-  const heldPct = ra.rules.length ? held / ra.rules.length : 0;
-
-  $("chk-split").textContent =
-    "This is a separate split-half stability check, not the MLxtend sensitivity table above. The review baskets were split into a first half and a second half (file order), and Apriori was run on each half with the current model settings (" + settings.support + "% support, " + settings.confidence + "% confidence, lift " + settings.lift + "). A rule that appears in both halves is a pattern, not a quirk of one period. " +
-    "First half: " + fmt(ra.rules.length) + " rules. Second half: " + fmt(rb.rules.length) + " rules. " +
-    "Found in both: " + fmt(held) + (ra.rules.length ? " (" + pct(heldPct, 0) + " of the first-half rules)." : ".");
-
-  const top = pickBundles(5);
-  const liftIn = (m, r) => (m.has(ruleKey(r)) ? m.get(ruleKey(r)).lift.toFixed(2) : "below threshold");
-  $("chk-top").innerHTML =
-    "<tr><th>Top rules<th class='num'>Review baskets<th class='num'>Lift, all<th class='num'>Lift, 1st half<th class='num'>Lift, 2nd half</tr>" +
-    (top.length
-      ? top.map((r) => `<tr><td>${names(r.A)} → ${names(r.C)}</td><td class="num">${fmt(r.n)}</td>
-          <td class="num">${r.lift.toFixed(2)}</td><td class="num">${liftIn(mapA, r)}</td><td class="num">${liftIn(mapB, r)}</td></tr>`).join("")
-      : "<tr><td colspan='5'>No rules for these settings, so there is nothing to check. Lower the minimum support, confidence or lift.</td></tr>");
-
-  // 3. interpretation that responds to the numbers
-  const lo = sw[0], hi = sw[sw.length - 1];
-  const topHeld = top.filter((r) => mapA.has(ruleKey(r)) && mapB.has(ruleKey(r))).length;
-  let stab;
-  if (!ra.rules.length) stab = "There were no first-half rules to compare, so stability could not be judged for these settings.";
-  else if (heldPct >= 0.7) stab = "Most rules (" + pct(heldPct, 0) + ") repeat in both halves, so the patterns are fairly stable.";
-  else if (heldPct >= 0.4) stab = "About " + pct(heldPct, 0) + " of rules repeat in both halves. The strongest are likely real, but weaker rules near the thresholds can come and go.";
-  else stab = "Only " + pct(heldPct, 0) + " of rules repeat in both halves, so many are unstable. Treat them as ideas to test, not facts.";
-
-  $("chk-read").innerHTML = [
-    "The table is a sensitivity check at 50% confidence and lift 1.2; its MLxtend column compares saved reference counts at those settings. The split-half result below uses the final model settings and measures rule overlap across halves, so the two checks answer different questions.",
-    "Rules fall from " + fmt(lo.rules) + " at " + lo.s * 100 + "% support to " + fmt(hi.rules) + " at " + hi.s * 100 +
-      "%. The result depends heavily on this one setting, so report the support used with every rule.",
-    stab,
-    top.length
-      ? topHeld + " of the " + top.length + " strongest pairs above appear in both halves. Lift well above 1 means the pair is bought together far more often than chance."
-      : "",
-  ].filter(Boolean).map((t) => `<li>${t}</li>`).join("");
-
-  // 4. limitation
-  $("chk-limit").textContent =
-    "Lift and confidence describe co-occurrence, not cause. The strongest rules here" +
-    (top[0] ? " (for example " + names(top[0].A) + " → " + names(top[0].C) + ")" : "") +
-    " are often colour or design variants of one product line that customers already buy as a set, so bundling " +
-    "them may add little new revenue. Only the " + BASE.items.length + " most frequent products were analysed, " +
-    "and the data represents 500 SYP party-product review baskets, so test any bundle or promotion against real " +
-    "sales before rolling it out.";
-
-   lastCheck = { held, total: ra.rules.length, heldPct };
-  $("dcheck").textContent =
-    "How it was checked: " +
-    "Sensitivity table: fixed 50% confidence / 1.2 lift reference-count comparison. Split-half: separate stability check at current model settings. " +
-    (ra.rules.length ? pct(heldPct, 0) + " of first-half rules repeat in the second half." : "no rules to compare across halves.");
-
-  drawSweepChart();
-}
-
-function drawSweepChart() {
-  const canvas = $("chk-chart");
-  if (!sweep || canvas.offsetParent === null) return; // hidden page has no size
-  if (!window.Chart) return;
-  if (sweepChart) sweepChart.destroy();
-  sweepChart = new Chart(canvas, {
-    type: "bar",
-    data: {
-      labels: sweep.map((x) => x.s * 100 + "%"),
-      datasets: [{ label: "Rules found", data: sweep.map((x) => x.rules), backgroundColor: "#efb91f", borderRadius: 4 }],
-    },
-    options: {
-      maintainAspectRatio: false,
-      plugins: { legend: { display: false }, title: { display: true, text: "Rules found by minimum support" } },
-      scales: { x: { title: { display: true, text: "Minimum support" } }, y: { title: { display: true, text: "Rules" } } },
-    },
-  });
-}
-
-
 // ---------- 11. Pages (sidebar navigation) ----------
 const PAGE_TITLES = {
   dashboard: "Overview",
@@ -866,7 +784,6 @@ function showPage() {
   } else {
     drawChart();
   }
-  drawSweepChart();
 }
 
 // ---------- Load or select data ----------
@@ -977,11 +894,10 @@ function useDataset(d) {
   fullDataset = d;
   Object.assign(BASE, datasetWithFeatureLimit(fullDataset));
   fillSettingsForm();
-  sweep = null; // the validation table must be rebuilt for the new data
   renderSummary();
   renderTransactions();
   renderProducts();
-  runApriori(); // redraws Dashboard, Recommendations, Report, run summary, checks
+  runApriori(); // redraws Dashboard, Recommendations, Report, and model summary
   drawChart();
 }
 

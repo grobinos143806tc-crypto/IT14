@@ -151,6 +151,24 @@ function renderSummary() {
 }
 
 // ---------- 4. Dashboard: strongest associations table ----------
+function renderAddOnRecommendations(elementId, rules, population) {
+  const suggestions = rules
+    .filter((r) => r.C.length === 1)
+    .sort((a, b) => b.conf - a.conf || b.support - a.support || b.lift - a.lift)
+    .slice(0, 5);
+  $(elementId).innerHTML = suggestions.length
+    ? `<div class="addon-list">${suggestions.map((r) => `<article class="addon-item">
+        <div class="addon-rule"><div class="addon-side"><span>When basket includes</span><b>${names(r.A)}</b></div><span class="addon-arrow">→</span><div class="addon-side"><span>Suggest adding</span><b>${names(r.C)}</b></div></div>
+        <div class="addon-metrics">
+          <span><strong>${pct(r.conf, 0)}</strong>confidence</span>
+          <span><strong>${pct(r.support, 1)}</strong>support</span>
+          <span><strong>${r.lift.toFixed(2)}×</strong>lift</span>
+          <span><strong>${fmt(r.n)} / ${fmt(population)}</strong>baskets</span>
+        </div>
+      </article>`).join("")}</div>`
+    : `<p class="sub">No single-product add-on recommendations meet the current settings.</p>`;
+}
+
 function renderDashboard() {
   const filter = $("basket-filter") ? $("basket-filter").value : "all";
   const recordType = BASE.recordType === "reviews" ? "review" : "transaction";
@@ -176,7 +194,7 @@ function renderDashboard() {
     settings.lift
   ) : { rules: [] };
   const seen = new Set();
-  const top = filteredResult.rules
+  const pairRules = filteredResult.rules
     .filter((r) => r.A.length === 1 && r.C.length === 1)
     .sort((a, b) => b.lift - a.lift || b.conf - a.conf)
     .filter((r) => {
@@ -184,8 +202,10 @@ function renderDashboard() {
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
-    })
-    .slice(0, 5);
+    });
+  const top = pairRules.slice(0, 5);
+  const bundleRecommendations = pairRules.filter((r) => r.lift >= 2).slice(0, 5);
+  const promotionRecommendations = pairRules.filter((r) => r.lift < 2).slice(0, 5);
 
   $("dkpis").innerHTML = [
     [fmt(filtered.length), "Selected baskets", `${recordType} baskets in the selected size range`],
@@ -201,7 +221,7 @@ function renderDashboard() {
     ? `Population: all cleaned ${recordType} baskets in ${BASE.source}; the segment filter uses product count, not time.`
     : "Population: 500 review baskets in syp_party_products_item_sets_500 from SYP Party Needs and Balloons.";
   $("filter-note").textContent = filtered.length
-    ? filterLabels[filter] + ": " + fmt(filtered.length) + " of " + fmt(BASE.N) + " baskets affect all dashboard KPIs, charts, rules and insights."
+    ? filterLabels[filter] + ": " + fmt(filtered.length) + " of " + fmt(BASE.N) + " baskets affect all dashboard KPIs, charts, rules, recommendations and insights."
     : "No baskets match " + filterLabels[filter] + ". KPIs show no mean, charts show an empty state, and no rules or segment findings are reported.";
   $("filter-count").textContent = fmt(filtered.length) + " / " + fmt(BASE.N) + " baskets";
 
@@ -210,6 +230,25 @@ function renderDashboard() {
     (top.length
       ? top.map((r) => `<tr><td>${names(r.A)} → ${names(r.C)}</td><td class="num">${fmt(r.n)}</td><td class="num">${pct(r.support, 1)}</td><td class="num">${pct(r.conf, 0)}</td><td class="num">${r.lift.toFixed(2)}</td></tr>`).join("")
       : `<tr><td colspan='5'>${filtered.length ? "No single-product rules match this segment and the current settings." : "No selected baskets; rule measures are unavailable."}</td></tr>`);
+
+  $("recommendation-scope").textContent =
+    `${filterLabels[filter]} · ${fmt(filtered.length)} baskets. With All baskets selected, these match the Apriori Workbench. ` +
+    `Bundle ideas co-occur at least twice as often as chance predicts; promotion ideas meet the model settings but fall below that bundle cutoff.`;
+  const recommendationMarkup = (rules, kind) => rules.length
+    ? rules.map((r) => `<div class="recommendation-item">
+        <b>${kind === "bundle" ? `Pair ${names(r.A)} + ${names(r.C)}` : `Show ${names(r.C)} when shoppers choose ${names(r.A)}`}</b>
+        <div class="recommendation-metrics">
+          <span><strong>${fmt(r.n)} / ${fmt(filtered.length)}</strong>baskets</span>
+          <span><strong>${pct(r.support, 1)}</strong>support</span>
+          <span><strong>${pct(r.conf, 0)}</strong>confidence</span>
+          <span><strong>${r.lift.toFixed(2)}</strong>lift</span>
+        </div></div>`).join("")
+    : `<p class="sub">No ${kind === "bundle" ? "bundle" : "targeted promotion"} candidates meet the current thresholds in this segment.</p>`;
+  $("bundle-count").textContent = bundleRecommendations.length;
+  $("promotion-count").textContent = promotionRecommendations.length;
+  $("bundle-recommendations").innerHTML = recommendationMarkup(bundleRecommendations, "bundle");
+  $("promotion-recommendations").innerHTML = recommendationMarkup(promotionRecommendations, "promotion");
+  renderAddOnRecommendations("overview-addons", filteredResult.rules, filtered.length);
 
   const liftInsight = $("lift-insight");
   if (top.length) {
@@ -652,6 +691,7 @@ function renderWorkbench() {
   renderRuleDetail();
   renderRuleTable();
   drawRuleMatrix(rules);
+  renderAddOnRecommendations("workbench-addons", result.rules, metrics.baskets);
 }
 
 let patternCheck = null;
@@ -699,7 +739,7 @@ function renderRuleDetail() {
     $("rule-detail").innerHTML = "<h2>Selected Rule Insight</h2><p class='sub'>No single-product rules match the current settings.</p>";
     return;
   }
-  $("rule-detail").innerHTML = `<h2>Selected Rule Insight</h2><div class="rule-flow"><small>If a review basket includes</small><b>${names(r.A)}</b><em>→ It also often includes</em><b>${names(r.C)}</b></div><div class="rule-metrics"><span>Support<b>${pct(r.support, 2)}</b></span><span>Confidence<b>${pct(r.conf, 0)}</b></span><span>Lift<b>${r.lift.toFixed(2)}x</b></span></div><h3>Pattern interpretation</h3><p>${pct(r.conf, 0)} of review baskets containing ${names(r.A)} also include ${names(r.C)}. This is ${r.lift.toFixed(2)} times the rate expected if they appeared independently.</p><h3>Recommended retail action</h3><p>Test a paired bundle, product-page recommendation, or targeted promotion for this combination.</p>`;
+  $("rule-detail").innerHTML = `<h2>Selected Rule Insight</h2><div class="rule-flow"><small>If a review basket includes</small><b>${names(r.A)}</b><em>→ It also often includes</em><b>${names(r.C)}</b></div><div class="rule-metrics"><span>Support<b>${pct(r.support, 2)}</b></span><span>Confidence<b>${pct(r.conf, 0)}</b></span><span>Lift<b>${r.lift.toFixed(2)}x</b></span></div><h3>Pattern interpretation</h3><p>${pct(r.conf, 0)} of review baskets containing ${names(r.A)} also include ${names(r.C)}. This is ${r.lift.toFixed(2)} times the rate expected if they appeared independently.</p><h3>Add-on recommendation</h3><p>When a basket includes ${names(r.A)}, suggest adding ${names(r.C)}. Test the suggestion against a control before rolling it out.</p>`;
 }
 
 function renderRuleTable() {

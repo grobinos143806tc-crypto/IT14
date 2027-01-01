@@ -84,6 +84,11 @@
           </div>
           <div class="card rule-detail" id="rule-detail"></div>
         </div>
+        <div class="card addon-recommendations">
+          <h2>Suggested add-ons</h2>
+          <p class="sub">When a basket contains the items on the left, suggest the product on the right. Ranked by confidence from this Apriori run.</p>
+          <div id="workbench-addons"></div>
+        </div>
         <div class="card method-notes">
           <div><h3>Unsupervised fit &amp; setting rationale</h3><p>Apriori mines co-occurrence directly from unlabeled product baskets. Minimum support keeps very rare combinations from driving recommendations.</p></div>
           <div><h3>Evaluation</h3><p>Lift measures how much more often products co-occur than expected by chance. Use it with support and confidence to compare recommendations.</p></div>
@@ -144,6 +149,19 @@
     <h2>How do the strongest product pairs compare?</h2>
    <p class="sub">Support is the share of selected baskets containing both products; confidence is the chance the consequent appears when the antecedent does; lift compares co-occurrence with independence.</p>
     <table id="dtop"></table>
+  </div>
+  <div class="card">
+    <h2>Recommendation results</h2>
+    <p class="sub" id="recommendation-scope">With All baskets selected, these are the Apriori Workbench results. Choose a basket size to see suggestions for that group. Bundle ideas co-occur at least twice as often as chance predicts; promotion ideas meet the model settings but fall below that bundle cutoff.</p>
+    <div class="row recommendation-grid">
+      <section class="recommendation-group"><h3>Product bundle ideas <span class="recommendation-count" id="bundle-count">0</span></h3><div id="bundle-recommendations"></div></section>
+      <section class="recommendation-group"><h3>Targeted promotion ideas <span class="recommendation-count" id="promotion-count">0</span></h3><div id="promotion-recommendations"></div></section>
+    </div>
+  </div>
+  <div class="card addon-recommendations">
+    <h2>Suggested add-ons</h2>
+    <p class="sub">When a basket contains the items on the left, suggest the product on the right. These use the current segment and are ranked by confidence.</p>
+    <div id="overview-addons"></div>
   </div>
   <div class="card">
     <h2>Insights and Actions</h2>

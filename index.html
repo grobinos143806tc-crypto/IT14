@@ -98,6 +98,10 @@
           <div class="workbench-card-heading"><div><h2>Association Rule Explorer</h2><p class="sub">Search, sort, and review the rules from the latest model run.</p></div><div class="explorer-controls"><input class="inp" id="rule-search" type="search" placeholder="Filter by product name"><select class="inp" id="rule-sort"><option value="lift">Highest lift</option><option value="confidence">Highest confidence</option><option value="support">Highest support</option></select></div></div>
           <table id="rule-table"></table>
         </div>
+        <div class="card itemset-explorer">
+          <div class="workbench-card-heading"><div><h2>Frequent Itemsets</h2><p class="sub" id="itemset-caption">Product combinations that meet the current support setting.</p></div><div class="explorer-controls"><input class="inp" id="itemset-search" type="search" placeholder="Search itemsets"><button class="alt" id="export-itemsets" type="button">Export itemsets CSV</button></div></div>
+          <div class="itemset-table-wrap"><table id="itemset-table"></table></div>
+        </div>
       </section>
 
      <section class="page" id="page-dashboard" hidden>
@@ -139,9 +143,9 @@
   </div>
   <div class="row">
     <div class="card lift-card">
-   <h2>How much more often do product pairs occur than chance?</h2>
+   <h2>How much more often do product combinations occur than chance?</h2>
    <div class="cv"><canvas id="chlift"></canvas><p class="chart-empty" id="chlift-empty" aria-live="polite" hidden></p></div>
-   <p class="sub chart-caption">Apriori output: observed lift for each pair compared with the 1.0 independence baseline. Values above 1 indicate more co-occurrence than chance; compare confidence and support in the table below.</p>
+   <p class="sub chart-caption">Apriori output: lift for each rule compared with the 1.0 independence baseline. Values above 1 indicate more co-occurrence than chance; compare confidence and support in the table below.</p>
     </div>
     <aside class="card lift-insight-card" id="lift-insight" aria-live="polite"></aside>
   </div>

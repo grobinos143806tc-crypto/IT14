@@ -120,6 +120,8 @@ tr.hl td { background: #e4f5ec; }
 .addon-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
 .addon-metrics span { display: flex; flex-direction: column; color: #567094; font-size: 10px; line-height: 1.35; }
 .addon-metrics strong { color: var(--ink); font-size: 12px; overflow-wrap: anywhere; }
+.itemset-table-wrap { max-height: 520px; overflow: auto; }
+.itemset-table-wrap thead th { position: sticky; top: 0; z-index: 1; background: var(--card); }
 .workbench-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; }
 .preset-controls, .explorer-controls { display: flex; gap: 8px; flex-wrap: wrap; }
 .preset { padding: 8px 12px; font-size: 12px; }
@@ -168,7 +170,7 @@ tr.hl td { background: #e4f5ec; }
   .model-strip, .method-notes { grid-template-columns: 1fr; }
   .model-strip > div + div, .method-notes > div + div { border-left: 0; border-top: 1px solid var(--line); padding: 14px 0 0; }
   .workbench-card-heading { flex-direction: column; }
-  .rule-explorer .inp { width: 100%; }
+  .rule-explorer .inp, .itemset-explorer .inp { width: 100%; }
 }
 @media (max-width: 420px) {
   main { padding-left: 10px; padding-right: 10px; }

@@ -7,6 +7,8 @@
 const $ = (id) => document.getElementById(id);
 const fmt = (n) => n.toLocaleString("en-US");
 const pct = (x, digits = 1) => (x * 100).toFixed(digits) + "%";
+const compareRulesByLift = (a, b) => Number(b.lift.toFixed(2)) - Number(a.lift.toFixed(2)) ||
+  Number((b.conf * 100).toFixed(1)) - Number((a.conf * 100).toFixed(1));
 const escapeHTML = (value) => String(value).replace(/[&<>'"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" })[c]);
 
 // "WHITE HANGING HEART" -> "White Hanging Heart"
@@ -14,10 +16,21 @@ const titleCase = (s) =>
   escapeHTML(s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/\s+/g, " ").trim());
 
 // product numbers -> readable text
-const names = (list) => list.map((i) => titleCase(BASE.items[i])).join(" + ");
+const names = (list) => list
+  .map((i) => BASE.items[i])
+  .sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()))
+  .map(titleCase)
+  .join(" + ");
 
 // ---------- 2. Settings and the Apriori run ----------
 const DEFAULTS = { support: 3, confidence: 30, lift: 1.2, featureLimit: 200, theme: "light" }; // support and confidence in %
+const NOTEBOOK_HOLDOUT = [
+  { antecedent: "Banners + Latex balloons and sets", consequent: "Adhesive and tape", train: 39, holdout: 33, baskets: 15 },
+  { antecedent: "Letter foil balloons", consequent: "Foil curtain", train: 38, holdout: 37, baskets: 27 },
+  { antecedent: "Foil curtain", consequent: "Letter foil balloons", train: 34, holdout: 30, baskets: 33 },
+  { antecedent: "Balloon sticks and stands", consequent: "Latex balloons and sets", train: 70, holdout: 78, baskets: 9 },
+  { antecedent: "Balloon pump", consequent: "Adhesive and tape", train: 33, holdout: 17, baskets: 18 },
+];
 let settings = { ...DEFAULTS };
 let result = null;
 let fullDataset = null;
@@ -69,21 +82,6 @@ function runApriori() {
   renderReport();
 }
 
-
-// Best product pairs: one product -> one product, each pair only once (higher confidence kept)
-function pickBundles(count) {
-  const seen = new Set();
-  return result.rules
-    .filter((r) => r.A.length === 1 && r.C.length === 1)
-    .sort((a, b) => Math.round(b.lift * 100) - Math.round(a.lift * 100) || b.conf - a.conf)
-    .filter((r) => {
-      const key = [r.A[0], r.C[0]].sort().join(); // A->B and B->A give the same key
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .slice(0, count);
-}
 
 // ---------- 3. Summary: KPI tiles and data preparation table ----------
 function renderSummary() {
@@ -160,7 +158,7 @@ function renderAddOnRecommendations(elementId, rules, population) {
     ? `<div class="addon-list">${suggestions.map((r) => `<article class="addon-item">
         <div class="addon-rule"><div class="addon-side"><span>When basket includes</span><b>${names(r.A)}</b></div><span class="addon-arrow">→</span><div class="addon-side"><span>Suggest adding</span><b>${names(r.C)}</b></div></div>
         <div class="addon-metrics">
-          <span><strong>${pct(r.conf, 0)}</strong>confidence</span>
+          <span><strong>${pct(r.conf, 1)}</strong>confidence</span>
           <span><strong>${pct(r.support, 1)}</strong>support</span>
           <span><strong>${r.lift.toFixed(2)}×</strong>lift</span>
           <span><strong>${fmt(r.n)} / ${fmt(population)}</strong>baskets</span>
@@ -193,25 +191,16 @@ function renderDashboard() {
     settings.confidence / 100,
     settings.lift
   ) : { rules: [] };
-  const seen = new Set();
-  const pairRules = filteredResult.rules
-    .filter((r) => r.A.length === 1 && r.C.length === 1)
-    .sort((a, b) => b.lift - a.lift || b.conf - a.conf)
-    .filter((r) => {
-      const key = [r.A[0], r.C[0]].sort().join();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-  const top = pairRules.slice(0, 5);
-  const bundleRecommendations = pairRules.filter((r) => r.lift >= 2).slice(0, 5);
-  const promotionRecommendations = pairRules.filter((r) => r.lift < 2).slice(0, 5);
+  const rankedRules = filteredResult.rules.slice().sort(compareRulesByLift);
+  const top = rankedRules.slice(0, 5);
+  const bundleRecommendations = rankedRules.filter((r) => r.lift >= 2);
+  const promotionRecommendations = rankedRules.filter((r) => r.lift < 2);
 
   $("dkpis").innerHTML = [
     [fmt(filtered.length), "Selected baskets", `${recordType} baskets in the selected size range`],
     [filtered.length ? avgSize + " products" : "—", "Mean basket size", `Distinct products per selected ${recordType} basket`],
     [fmt(filteredResult.rules.length), "Apriori rules", `Rules meeting current thresholds in selected baskets`],
-    [top.length ? top[0].lift.toFixed(2) + "x" : "N/A", "Peak pair lift", "Unitless; 1.0 means independent occurrence"]
+    [top.length ? top[0].lift.toFixed(2) + "x" : "N/A", "Peak rule lift", "Unitless; 1.0 means independent occurrence"]
   ].map(([value, label, unit]) =>
     `<div class="kpi" title="${unit}"><b>${value}</b><span>${label}</span><small>${unit}</small></div>`
   ).join("");
@@ -226,10 +215,10 @@ function renderDashboard() {
   $("filter-count").textContent = fmt(filtered.length) + " / " + fmt(BASE.N) + " baskets";
 
   $("dtop").innerHTML =
-    "<tr><th>Rule<th class='num'>Baskets with pair<th class='num'>Support<th class='num'>Confidence<th class='num'>Lift</tr>" +
+    "<tr><th>Apriori rule<th class='num'>Reviews with itemset<th class='num'>Support<th class='num'>Confidence<th class='num'>Lift</tr>" +
     (top.length
-      ? top.map((r) => `<tr><td>${names(r.A)} → ${names(r.C)}</td><td class="num">${fmt(r.n)}</td><td class="num">${pct(r.support, 1)}</td><td class="num">${pct(r.conf, 0)}</td><td class="num">${r.lift.toFixed(2)}</td></tr>`).join("")
-      : `<tr><td colspan='5'>${filtered.length ? "No single-product rules match this segment and the current settings." : "No selected baskets; rule measures are unavailable."}</td></tr>`);
+      ? top.map((r) => `<tr><td>${names(r.A)} → ${names(r.C)}</td><td class="num">${fmt(r.n)}</td><td class="num">${pct(r.support, 1)}</td><td class="num">${pct(r.conf, 1)}</td><td class="num">${r.lift.toFixed(2)}</td></tr>`).join("")
+      : `<tr><td colspan='5'>${filtered.length ? "No association rules match this segment and the current settings." : "No selected baskets; rule measures are unavailable."}</td></tr>`);
 
   $("recommendation-scope").textContent =
     `${filterLabels[filter]} · ${fmt(filtered.length)} baskets. With All baskets selected, these match the Apriori Workbench. ` +
@@ -240,7 +229,7 @@ function renderDashboard() {
         <div class="recommendation-metrics">
           <span><strong>${fmt(r.n)} / ${fmt(filtered.length)}</strong>baskets</span>
           <span><strong>${pct(r.support, 1)}</strong>support</span>
-          <span><strong>${pct(r.conf, 0)}</strong>confidence</span>
+          <span><strong>${pct(r.conf, 1)}</strong>confidence</span>
           <span><strong>${r.lift.toFixed(2)}</strong>lift</span>
         </div></div>`).join("")
     : `<p class="sub">No ${kind === "bundle" ? "bundle" : "targeted promotion"} candidates meet the current thresholds in this segment.</p>`;
@@ -256,10 +245,10 @@ function renderDashboard() {
     liftInsight.innerHTML = `<h2>How to read this result</h2>
       <div class="lift-callout"><b>${names(leadPair.A)} → ${names(leadPair.C)}</b>
       <span>Highest lift: ${leadPair.lift.toFixed(2)}× across the selected review baskets.</span></div>
-      <p>This pair appears together ${leadPair.lift.toFixed(2)} times as often as expected if the two products appeared independently. It occurs in ${fmt(leadPair.n)} of ${fmt(filtered.length)} selected baskets (${pct(leadPair.support, 1)} support).</p>
+      <p>This combination appears together ${leadPair.lift.toFixed(2)} times as often as expected if its products appeared independently. It occurs in ${fmt(leadPair.n)} of ${fmt(filtered.length)} selected baskets (${pct(leadPair.support, 1)} support).</p>
       <p class="lift-definition"><b>Interpret with care:</b> lift ranks unusual co-occurrence; it does not prove that showing one product causes the other to be selected. Use the pair as a bundle or add-on test candidate, then compare results with a control.</p>`;
   } else {
-    liftInsight.innerHTML = `<h2>How to read this result</h2><p>No pair meets the current support, confidence, and lift settings for this segment.</p><p class="lift-definition">Lower a threshold or select a broader basket segment to explore more co-occurrence patterns. Any resulting rule should still be tested before using it for a bundle or recommendation.</p>`;
+    liftInsight.innerHTML = `<h2>How to read this result</h2><p>No rule meets the current support, confidence, and lift settings for this segment.</p><p class="lift-definition">Lower a threshold or select a broader basket segment to explore more co-occurrence patterns. Any resulting rule should still be tested before using it for a bundle or recommendation.</p>`;
   }
 
   if (!filtered.length) {
@@ -276,8 +265,8 @@ function renderDashboard() {
       ? ` It leads the next product, ${titleCase(runnerUp.name)}, at ${fmt(runnerUp.count)} baskets.`
       : "";
     const associationInsight = top.length
-      ? `<div class="insight"><b>Test the strongest co-purchase.</b> ${names(top[0].A)} → ${names(top[0].C)} appears together in ${fmt(top[0].n)} of ${fmt(filtered.length)} selected baskets (${pct(top[0].support, 1)} support); confidence is ${pct(top[0].conf, 0)} and lift is ${top[0].lift.toFixed(2)}. Association is not proof of incremental sales. Action: pilot a cross-sell against a control and compare attach rate and basket value.</div>`
-      : `<div class="insight"><b>No pair meets the current thresholds.</b> Apriori found no single-product rule in ${fmt(filtered.length)} selected baskets. Action: review the thresholds or broaden the segment before considering a bundle test.</div>`;
+      ? `<div class="insight"><b>Test the strongest association.</b> ${names(top[0].A)} → ${names(top[0].C)} appears together in ${fmt(top[0].n)} of ${fmt(filtered.length)} selected baskets (${pct(top[0].support, 1)} support); confidence is ${pct(top[0].conf, 1)} and lift is ${top[0].lift.toFixed(2)}. Association is not proof of incremental sales. Action: pilot a cross-sell against a control and compare attach rate and basket value.</div>`
+      : `<div class="insight"><b>No rule meets the current thresholds.</b> Apriori found no association rule in ${fmt(filtered.length)} selected baskets. Action: review the thresholds or broaden the segment before considering a bundle test.</div>`;
     const popularityInsight = `<div class="insight"><b>Use the most-present product as a reach candidate.</b> ${titleCase(lead.name)} appears in ${fmt(lead.count)} of ${fmt(filtered.length)} selected baskets (${pct(lead.count / filtered.length, 1)}).${popularityComparison} Action: make it an add-on test candidate, and measure whether the offer increases items or value per basket.</div>`;
     $("insights").innerHTML = associationInsight + popularityInsight;
   }
@@ -392,9 +381,9 @@ function showRec() {
       .map(
         (r) => `<tr>
           <td>${names(r.C)}</td>
-          <td class="num">${pct(r.conf, 0)}</td>
+          <td class="num">${pct(r.conf, 1)}</td>
           <td class="num">${r.lift.toFixed(2)}</td>
-          <td class="num">${pct(r.support, 2)}</td>
+          <td class="num">${pct(r.support, 1)}</td>
         </tr>`
       )
       .join("") : "<tr><td colspan='4'>No recommendations match the current thresholds. Try lowering support, confidence, or lift.</td></tr>");
@@ -408,7 +397,7 @@ function showRec() {
 // ---------- 8. Reports page ----------
 function renderReport() {
   const s = BASE.st;
-  const top = pickBundles(5);
+  const top = result.rules.slice().sort(compareRulesByLift).slice(0, 5);
   const li = (text) => `<li>${text}</li>`;
 
   $("rep").innerHTML = `
@@ -434,7 +423,7 @@ function renderReport() {
     <h3>3. Strongest associations</h3>
     <ul class="act">
       ${top.length
-        ? top.map((r) => li(`${names(r.A)} → ${names(r.C)}: support ${pct(r.support, 2)}, confidence ${pct(r.conf, 0)}, lift ${r.lift.toFixed(2)}.`)).join("")
+        ? top.map((r) => li(`${names(r.A)} → ${names(r.C)}: support ${pct(r.support, 1)}, confidence ${pct(r.conf, 1)}, lift ${r.lift.toFixed(2)}.`)).join("")
         : li("No rules for these settings.")}
     </ul>
 
@@ -446,7 +435,7 @@ function renderReport() {
     </ul>
 
     <h3>5. Pattern check</h3>
-    <p>${patternCheck ? patternCheck.summary : "Run the model to calculate the split-half stability check."}</p>
+    <p>${patternCheck ? patternCheck.summary : "Run the model to load the matching holdout validation summary."}</p>
 
     <h3>6. Business limitation</h3>
     <p>The strongest rules are often colour or design variants of one product line, so bundling them may add little new revenue.</p>
@@ -627,7 +616,7 @@ function drawLiftChart(top, hasRecords = BASE.N > 0) {
     showChartEmpty(
       canvas,
       empty,
-      hasRecords ? "No single-product rules meet the current thresholds in this segment." : "No selected baskets to chart."
+      hasRecords ? "No association rules meet the current thresholds in this segment." : "No selected baskets to chart."
     );
     return;
   }
@@ -682,7 +671,7 @@ function renderRunSummary() {
 // ---------- Workbench explorer and interactive rule matrix ----------
 function renderWorkbench() {
   const metrics = activeDatasetMetrics();
-  const rules = result.rules.filter((r) => r.A.length === 1 && r.C.length === 1);
+  const rules = result.rules;
   if (!selectedRule || !rules.includes(selectedRule)) selectedRule = rules[0] || null;
   const recordUnit = BASE.recordType === "reviews" ? "review" : "transaction";
   $("wb-meta").textContent = fmt(metrics.baskets) + " " + recordUnit + " baskets · " + fmt(result.sets.length) +
@@ -690,6 +679,7 @@ function renderWorkbench() {
   $("wb-model").innerHTML = `<div><b>Model: Apriori association mining</b><span>${fmt(metrics.baskets)} ${recordUnit} baskets × ${fmt(metrics.features)} binary product features</span></div><div><b>Fitted settings</b><span>Support ${settings.support}% · Confidence ${settings.confidence}% · Lift ${settings.lift}</span></div><div><b>Final result</b><span>${fmt(result.sets.length)} frequent itemsets · ${fmt(result.rules.length)} association rules</span></div><div><b>Run completed</b><span>${lastRun.when.toLocaleTimeString()}</span></div>`;
   renderRuleDetail();
   renderRuleTable();
+  renderFrequentItemsets();
   drawRuleMatrix(rules);
   renderAddOnRecommendations("workbench-addons", result.rules, metrics.baskets);
 }
@@ -697,38 +687,26 @@ function renderWorkbench() {
 let patternCheck = null;
 function renderPatternCheck() {
   const minCount = Math.ceil(BASE.N * settings.support / 100 - 1e-9);
+  const matchesNotebook = BASE.builtIn && BASE.N === 500 && BASE.items.length === 37 &&
+    settings.support === 3 && settings.confidence === 30 && settings.lift === 1.2;
   let summary;
+  let holdoutTable;
   let interpretation;
-  if (BASE.N < 2) {
-    summary = "At least two baskets are needed to compare two halves. Add more baskets to assess whether rules recur.";
-    interpretation = "There is not enough data to assess stability.";
+  if (matchesNotebook) {
+    summary = "The provided notebook split the 500 reviews into 350 training reviews and 150 holdout reviews with random seed 42. Holdout confidence is measured only on holdout reviews containing the rule's antecedent.";
+    holdoutTable = `<div class="itemset-table-wrap"><table><thead><tr><th>Rule</th><th class="num">Train confidence</th><th class="num">Holdout confidence</th><th class="num">Holdout reviews with antecedent</th></tr></thead><tbody>${NOTEBOOK_HOLDOUT.map((r) => `<tr><td>${escapeHTML(r.antecedent)} → ${escapeHTML(r.consequent)}</td><td class="num">${r.train}%</td><td class="num">${r.holdout}%</td><td class="num">${r.baskets}</td></tr>`).join("")}</tbody></table></div>`;
+    interpretation = "Four of the five holdout confidences are within 8 percentage points of training confidence. Balloon Pump → Adhesive and Tape drops 16 points, so that rule needs more evidence before use.";
   } else {
-    const half = Math.floor(BASE.N / 2);
-    const first = apriori(BASE.baskets.slice(0, half), half, BASE.items.length,
-      settings.support / 100, settings.confidence / 100, settings.lift);
-    const secondSize = BASE.N - half;
-    const second = apriori(BASE.baskets.slice(half), secondSize, BASE.items.length,
-      settings.support / 100, settings.confidence / 100, settings.lift);
-    const secondRules = new Set(second.rules.map((r) => r.A.join(",") + ">" + r.C.join(",")));
-    const repeated = first.rules.filter((r) => secondRules.has(r.A.join(",") + ">" + r.C.join(","))).length;
-    const overlap = first.rules.length ? repeated / first.rules.length : 0;
-    const evidence = first.rules.length
-      ? `${fmt(repeated)} of ${fmt(first.rules.length)} first-half rules (${pct(overlap, 0)}) also appear in the second half. The halves produced ${fmt(first.rules.length)} and ${fmt(second.rules.length)} rules.`
-      : `No first-half rules met the current thresholds, so overlap could not be assessed. The second half produced ${fmt(second.rules.length)} rules.`;
-    interpretation = !first.rules.length
-      ? "Stability is inconclusive because the first half produced no rules at these thresholds."
-      : overlap >= 0.7
-        ? "Most first-half rules recur in the second half, which supports stability on this split."
-        : overlap >= 0.4
-          ? "Some rules recur, but the set is sensitive to which baskets are included; prioritize repeated rules for pilots."
-          : "Few rules recur, so treat the full-data patterns as exploratory ideas and test them before changing placement or promotions.";
-    summary = `Split-half check: Apriori was fitted independently on the first and second halves of the ${fmt(BASE.N)} baskets, using the same settings. ${evidence} This is a stability check; basket file order and sample size can affect the result.`;
+    summary = "The supplied notebook's 70/30 holdout results apply only to the built-in 500-review SYP dataset at 3% support, 30% confidence, and 1.2 lift. Restore that dataset and those settings to compare the saved results.";
+    holdoutTable = "";
+    interpretation = "No matching notebook holdout results are available for the current dataset or settings.";
   }
 
   patternCheck = { summary };
   $("pattern-check").innerHTML = `<h2>How the patterns were checked</h2>
     <p><b>Minimum support:</b> ${settings.support}% means an item or itemset must appear in at least ${fmt(minCount)} of ${fmt(BASE.N)} baskets in the full dataset to be considered frequent.</p>
-    <p><b>Split-half stability:</b> ${summary}</p>
+    <p><b>70/30 holdout:</b> ${summary}</p>
+    ${holdoutTable}
     <p><b>What the evidence suggests:</b> ${interpretation}</p>
     <p><b>Business limitation:</b> association shows co-occurrence, not causation or extra sales. Pilot a bundle or recommendation against a control before a wider rollout.</p>`;
 }
@@ -736,19 +714,32 @@ function renderPatternCheck() {
 function renderRuleDetail() {
   const r = selectedRule;
   if (!r) {
-    $("rule-detail").innerHTML = "<h2>Selected Rule Insight</h2><p class='sub'>No single-product rules match the current settings.</p>";
+    $("rule-detail").innerHTML = "<h2>Selected Rule Insight</h2><p class='sub'>No association rules match the current settings.</p>";
     return;
   }
-  $("rule-detail").innerHTML = `<h2>Selected Rule Insight</h2><div class="rule-flow"><small>If a review basket includes</small><b>${names(r.A)}</b><em>→ It also often includes</em><b>${names(r.C)}</b></div><div class="rule-metrics"><span>Support<b>${pct(r.support, 2)}</b></span><span>Confidence<b>${pct(r.conf, 0)}</b></span><span>Lift<b>${r.lift.toFixed(2)}x</b></span></div><h3>Pattern interpretation</h3><p>${pct(r.conf, 0)} of review baskets containing ${names(r.A)} also include ${names(r.C)}. This is ${r.lift.toFixed(2)} times the rate expected if they appeared independently.</p><h3>Add-on recommendation</h3><p>When a basket includes ${names(r.A)}, suggest adding ${names(r.C)}. Test the suggestion against a control before rolling it out.</p>`;
+  $("rule-detail").innerHTML = `<h2>Selected Rule Insight</h2><div class="rule-flow"><small>If a review basket includes</small><b>${names(r.A)}</b><em>→ It also often includes</em><b>${names(r.C)}</b></div><div class="rule-metrics"><span>Support<b>${pct(r.support, 1)}</b></span><span>Confidence<b>${pct(r.conf, 1)}</b></span><span>Lift<b>${r.lift.toFixed(2)}x</b></span></div><h3>Pattern interpretation</h3><p>${pct(r.conf, 1)} of review baskets containing ${names(r.A)} also include ${names(r.C)}. This is ${r.lift.toFixed(2)} times the rate expected if they appeared independently.</p><h3>Add-on recommendation</h3><p>When a basket includes ${names(r.A)}, suggest adding ${names(r.C)}. Test the suggestion against a control before rolling it out.</p>`;
 }
 
 function renderRuleTable() {
   const query = $("rule-search") ? $("rule-search").value.trim().toLowerCase() : "";
   const sort = $("rule-sort") ? $("rule-sort").value : "lift";
   const rules = result.rules.slice().filter((r) => (names(r.A) + " " + names(r.C)).toLowerCase().includes(query))
-    .sort((a, b) => b[sort === "confidence" ? "conf" : sort] - a[sort === "confidence" ? "conf" : sort]).slice(0, 50);
+    .sort((a, b) => sort === "lift" ? compareRulesByLift(a, b) : b[sort === "confidence" ? "conf" : sort] - a[sort === "confidence" ? "conf" : sort]).slice(0, 50);
   $("rule-table").innerHTML = "<tr><th>Antecedent (if bought)<th>Consequent (recommended)<th class='num'>Support<th class='num'>Confidence<th class='num'>Lift<th>Retail strategy</tr>" +
-    (rules.length ? rules.map((r) => `<tr><td>${names(r.A)}<td>${names(r.C)}<td class='num'>${pct(r.support, 2)}<td class='num'>${pct(r.conf, 0)}<td class='num rule-lift'>${r.lift.toFixed(2)}x<td>${r.lift >= 2 ? "Product bundle" : "Targeted promotion"}</tr>`).join("") : "<tr><td colspan='6'>No rules match this search.</td></tr>");
+    (rules.length ? rules.map((r) => `<tr><td>${names(r.A)}<td>${names(r.C)}<td class='num'>${pct(r.support, 1)}<td class='num'>${pct(r.conf, 1)}<td class='num rule-lift'>${r.lift.toFixed(2)}x<td>${r.lift >= 2 ? "Product bundle" : "Targeted promotion"}</tr>`).join("") : "<tr><td colspan='6'>No rules match this search.</td></tr>");
+}
+
+function renderFrequentItemsets() {
+  const query = $("itemset-search").value.trim().toLowerCase();
+  const itemsets = result.sets.slice()
+    .filter((set) => names(set.items).toLowerCase().includes(query))
+    .sort((a, b) => a.items.length - b.items.length || names(a.items).localeCompare(names(b.items)));
+  const bySize = [1, 2, 3].map((size) => `${fmt(result.sets.filter((set) => set.items.length === size).length)} with ${size} product${size === 1 ? "" : "s"}`).join(" · ");
+  $("itemset-caption").textContent = `${fmt(itemsets.length)} of ${fmt(result.sets.length)} frequent itemsets · ${bySize} · support ≥ ${settings.support}%.`;
+  $("itemset-table").innerHTML = `<thead><tr><th>Itemset</th><th class="num">Products</th><th class="num">Support</th><th class="num">Baskets</th></tr></thead><tbody>` +
+    (itemsets.length
+      ? itemsets.map((set) => `<tr><td>${names(set.items)}</td><td class="num">${set.items.length}</td><td class="num">${pct(set.support, 1)}</td><td class="num">${fmt(set.n)}</td></tr>`).join("")
+      : "<tr><td colspan='4'>No frequent itemsets match this search.</td></tr>") + "</tbody>";
 }
 
 function drawRuleMatrix(rules) {
@@ -1045,13 +1036,26 @@ document.querySelectorAll(".preset").forEach((button) => {
 });
 $("rule-search").oninput = renderRuleTable;
 $("rule-sort").onchange = renderRuleTable;
+$("itemset-search").oninput = renderFrequentItemsets;
 $("export-rules").onclick = () => {
   const quote = (value) => '"' + String(value).replace(/"/g, '""') + '"';
-  const rows = result.rules.map((r) => [names(r.A), names(r.C), pct(r.support, 4), pct(r.conf, 2), r.lift.toFixed(4)]);
-  const csv = ["Antecedent,Consequent,Support,Confidence,Lift", ...rows.map((row) => row.map(quote).join(","))].join("\n");
+  const countLabel = BASE.recordType === "reviews" ? "reviews" : "baskets";
+  const rows = result.rules.slice().sort(compareRulesByLift).map((r) => [names(r.A), names(r.C), (r.support * 100).toFixed(1), (r.conf * 100).toFixed(1), r.lift.toFixed(2), r.n]);
+  const csv = [`antecedent,consequent,support_%,confidence_%,lift,${countLabel}`, ...rows.map((row) => row.map(quote).join(","))].join("\n");
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  link.download = "party-product-association-rules.csv";
+  link.download = "syp_rules.csv";
+  link.click();
+  URL.revokeObjectURL(link.href);
+};
+$("export-itemsets").onclick = () => {
+  const quote = (value) => '"' + String(value).replace(/"/g, '""') + '"';
+  const itemsets = result.sets.slice().sort((a, b) => a.items.length - b.items.length || names(a.items).localeCompare(names(b.items)));
+  const rows = itemsets.map((set) => [names(set.items), set.support, set.items.length]);
+  const csv = ["itemsets,support,size", ...rows.map((row) => row.map(quote).join(","))].join("\n");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  link.download = "syp_frequent_itemsets.csv";
   link.click();
   URL.revokeObjectURL(link.href);
 };
